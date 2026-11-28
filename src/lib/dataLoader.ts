@@ -1,6 +1,8 @@
 import type { Flashcard, ManifestData, Question, TopicDetail, VideosIndexData } from './types';
+import { APP_VERSION } from './updater';
 
 const BASE = import.meta.env.BASE_URL;
+const DATA_Q = `?v=${encodeURIComponent(APP_VERSION)}`;
 
 let manifestCache: ManifestData | null = null;
 let videosCache: VideosIndexData | null = null;
@@ -17,13 +19,13 @@ async function fetchJSON<T>(url: string): Promise<T> {
 
 export async function loadManifest(): Promise<ManifestData> {
   if (manifestCache) return manifestCache;
-  manifestCache = await fetchJSON<ManifestData>(`${BASE}data/manifest.json`);
+  manifestCache = await fetchJSON<ManifestData>(`${BASE}data/manifest.json${DATA_Q}`);
   return manifestCache;
 }
 
 export async function loadVideosIndex(): Promise<VideosIndexData> {
   if (videosCache) return videosCache;
-  videosCache = await fetchJSON<VideosIndexData>(`${BASE}data/videos_index.json`);
+  videosCache = await fetchJSON<VideosIndexData>(`${BASE}data/videos_index.json${DATA_Q}`);
   return videosCache;
 }
 
@@ -31,7 +33,7 @@ export async function loadSpecialtyQuestions2025(specialty: string): Promise<Que
   const existing = questions2025Cache.get(specialty);
   if (existing) return existing;
   try {
-    const data = await fetchJSON<Question[]>(`${BASE}data/questions_2025/${specialty}.json`);
+    const data = await fetchJSON<Question[]>(`${BASE}data/questions_2025/${specialty}.json${DATA_Q}`);
     questions2025Cache.set(specialty, data);
     return data;
   } catch {
@@ -45,7 +47,7 @@ export async function loadSpecialtyQuestions(
 ): Promise<Question[]> {
   let base = questionsCache.get(specialty);
   if (!base) {
-    base = await fetchJSON<Question[]>(`${BASE}data/questions/${specialty}.json`);
+    base = await fetchJSON<Question[]>(`${BASE}data/questions/${specialty}.json${DATA_Q}`);
     questionsCache.set(specialty, base);
   }
   if (!includeExtra2025) return base;
@@ -56,7 +58,7 @@ export async function loadSpecialtyQuestions(
 export async function loadSpecialtyFlashcards(specialty: string): Promise<Flashcard[]> {
   const existing = flashcardsCache.get(specialty);
   if (existing) return existing;
-  const data = await fetchJSON<Flashcard[]>(`${BASE}data/flashcards/${specialty}.json`);
+  const data = await fetchJSON<Flashcard[]>(`${BASE}data/flashcards/${specialty}.json${DATA_Q}`);
   flashcardsCache.set(specialty, data);
   return data;
 }
@@ -65,7 +67,7 @@ export async function loadSpecialtyTopics(specialty: string): Promise<Record<str
   const existing = topicsCache.get(specialty);
   if (existing) return existing;
   try {
-    const list = await fetchJSON<TopicDetail[]>(`${BASE}data/topics/${specialty}.json`);
+    const list = await fetchJSON<TopicDetail[]>(`${BASE}data/topics/${specialty}.json${DATA_Q}`);
     const map: Record<string, TopicDetail> = {};
     for (const tp of list) map[tp.id] = tp;
     topicsCache.set(specialty, map);

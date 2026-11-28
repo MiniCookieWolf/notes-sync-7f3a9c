@@ -52,11 +52,12 @@ export default defineConfig({
         runtimeCaching: [
           {
             urlPattern: ({ url }) => url.pathname.includes('/data/'),
-            handler: 'StaleWhileRevalidate',
+            handler: 'NetworkFirst',
             options: {
-              cacheName: 'studypro-data-cache-v2',
+              cacheName: 'studypro-data-cache-v3',
+              networkTimeoutSeconds: 4,
               expiration: {
-                maxEntries: 80,
+                maxEntries: 120,
                 maxAgeSeconds: 60 * 60 * 24 * 365
               },
               cacheableResponse: {

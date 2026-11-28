@@ -44,6 +44,11 @@ function notifySubscribers() {
 }
 
 if (typeof window !== 'undefined') {
+  // Evict stale v1/v2 data caches on startup so users always get fresh cleaned question banks
+  setTimeout(() => {
+    void clearOldDataCaches(false);
+  }, 0);
+
   window.addEventListener('beforeinstallprompt', (e: Event) => {
     e.preventDefault();
     deferredPrompt = e as BeforeInstallPromptEvent;
@@ -121,11 +126,30 @@ export async function getStorageInfo(): Promise<{
   return { persisted, usageMb, quotaMb };
 }
 
+export async function clearOldDataCaches(clearAllData = false): Promise<void> {
+  if (typeof caches === 'undefined') return;
+  try {
+    const keys = await caches.keys();
+    await Promise.all(
+      keys
+        .filter((k) =>
+          clearAllData
+            ? k.startsWith('studypro-data-cache-')
+            : k === 'studypro-data-cache-v1' || k === 'studypro-data-cache-v2'
+        )
+        .map((k) => caches.delete(k))
+    );
+  } catch {
+    // ignore cache cleanup errors
+  }
+}
+
 export async function checkAndApplyPwaUpdate(): Promise<{
   status: 'updated' | 'up_to_date' | 'error';
   message: string;
 }> {
   try {
+    await clearOldDataCaches(true);
     let hasSwUpdate = false;
     const reg = swReg ?? (await navigator.serviceWorker?.getRegistration());
     if (reg) {
