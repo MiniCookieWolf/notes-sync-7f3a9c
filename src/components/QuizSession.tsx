@@ -20,6 +20,7 @@ import { triggerHaptic } from '../lib/motivation';
 import type { SRSRating } from '../lib/srs';
 import type { QuizSessionConfig, SpecialtyMeta, TopicDetail, UserProgress } from '../lib/types';
 import { PembahasanCard } from './PembahasanCard';
+import { ImageZoomModal } from './ImageZoomModal';
 
 interface QuizSessionProps {
   config: QuizSessionConfig;
@@ -735,17 +736,13 @@ export function QuizSession({
         </div>
       )}
 
-      {/* Image Zoom Lightbox */}
+      {/* Image Zoom Lightbox with 2-Finger Pinch-to-Zoom & Pan */}
       {zoomImage && (
-        <div
-          onClick={() => setZoomImage(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-3"
-        >
-          <button className="absolute top-4 right-4 rounded-full bg-white/15 p-2 text-white">
-            <X className="h-6 w-6" />
-          </button>
-          <img src={zoomImage} alt="Zoom Klinis" className="max-h-[90vh] max-w-full rounded-xl object-contain" />
-        </div>
+        <ImageZoomModal
+          src={zoomImage}
+          alt="Zoom Klinis"
+          onClose={() => setZoomImage(null)}
+        />
       )}
     </div>
   );
