@@ -1,10 +1,11 @@
-import type { Flashcard, ManifestData, Question, TopicDetail, VideosIndexData } from './types';
+import type { Flashcard, IdMapData, ManifestData, Question, TopicDetail, VideosIndexData } from './types';
 import { APP_VERSION } from './updater';
 
 const BASE = import.meta.env.BASE_URL;
 const DATA_Q = `?v=${encodeURIComponent(APP_VERSION)}`;
 
 let manifestCache: ManifestData | null = null;
+let idMapCache: IdMapData | null = null;
 let videosCache: VideosIndexData | null = null;
 const questionsCache = new Map<string, Question[]>();
 const questions2025Cache = new Map<string, Question[]>();
@@ -21,6 +22,16 @@ export async function loadManifest(): Promise<ManifestData> {
   if (manifestCache) return manifestCache;
   manifestCache = await fetchJSON<ManifestData>(`${BASE}data/manifest.json${DATA_Q}`);
   return manifestCache;
+}
+
+export async function loadIdMap(): Promise<IdMapData | null> {
+  if (idMapCache) return idMapCache;
+  try {
+    idMapCache = await fetchJSON<IdMapData>(`${BASE}data/id_map.json${DATA_Q}`);
+    return idMapCache;
+  } catch {
+    return null;
+  }
 }
 
 export async function loadVideosIndex(): Promise<VideosIndexData> {

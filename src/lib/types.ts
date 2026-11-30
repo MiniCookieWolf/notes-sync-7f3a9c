@@ -79,6 +79,7 @@ export interface SpecialtyMeta {
 
 export interface ManifestData {
   generatedAt: string;
+  dataVersion?: string;
   totalQuestions: number;
   extra2025TotalQuestions?: number;
   verifiedQuestions: number;
@@ -88,6 +89,16 @@ export interface ManifestData {
   totalVideos: number;
   totalPlaylists: number;
   specialties: SpecialtyMeta[];
+}
+
+export interface IdMapData {
+  version: string;
+  generatedAt: string;
+  aliases: {
+    q: Record<string, string>;
+    f: Record<string, string>;
+  };
+  spec: Record<string, string>;
 }
 
 export interface VideoChapter {
@@ -191,6 +202,7 @@ export interface EntranceTestState {
 }
 
 export interface UserProgress {
+  idMapVersion?: string;
   xp: number;
   streakDays: number;
   lastStudyDate: string;

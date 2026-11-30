@@ -13,8 +13,8 @@ import {
   XCircle,
   ZoomIn,
 } from 'lucide-react';
-import type { SRSRating } from '../lib/srs';
-import type { Question, TopicDetail } from '../lib/types';
+import { previewSRSIntervals, type SRSRating } from '../lib/srs';
+import type { Question, SRSRecord, TopicDetail } from '../lib/types';
 
 interface PembahasanCardProps {
   q: Question;
@@ -23,6 +23,7 @@ interface PembahasanCardProps {
   dark: boolean;
   mode: 'practice' | 'cbt' | 'review';
   rated?: SRSRating;
+  srsSnapshot?: SRSRecord;
   savedNote: string;
   onRate: (rating: SRSRating) => void;
   onSaveNote: (note: string) => void;
@@ -136,6 +137,7 @@ export function PembahasanCard({
   dark,
   mode,
   rated,
+  srsSnapshot,
   savedNote,
   onRate,
   onSaveNote,
@@ -146,7 +148,8 @@ export function PembahasanCard({
   const [showTopicExpanded, setShowTopicExpanded] = useState(true);
 
   const base = import.meta.env.BASE_URL;
-  const isCorrect = q.answerVerified ? chosen === q.answer : true;
+  const isCorrect = q.answerVerified ? chosen === q.answer : rated !== 'again';
+  const srsPreview = previewSRSIntervals(srsSnapshot, q.id, q.specialty, isCorrect);
   const rationaleLines = mergeWrappedLines(
     (q.rationale || '')
       .split('\n')
@@ -187,33 +190,61 @@ export function PembahasanCard({
       }`}
     >
       {/* 1. Result Banner + Key + SKDI */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/70 pb-3">
+      <div className={`flex flex-wrap items-center justify-between gap-2 border-b pb-3 ${dark ? 'border-slate-800/70' : 'border-slate-200'}`}>
         <div className="flex items-center gap-2">
           {q.answerVerified ? (
             isCorrect ? (
-              <span className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500/20 px-3 py-1 text-xs font-extrabold text-emerald-300">
+              <span className={`inline-flex items-center gap-1.5 rounded-xl bg-emerald-500/20 px-3 py-1 text-xs font-extrabold ${dark ? 'text-emerald-300' : 'text-emerald-700'}`}>
                 <CheckCircle2 className="h-4 w-4" /> Benar • Kunci {q.answer}
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1.5 rounded-xl bg-rose-500/20 px-3 py-1 text-xs font-extrabold text-rose-300">
+              <span className={`inline-flex items-center gap-1.5 rounded-xl bg-rose-500/20 px-3 py-1 text-xs font-extrabold ${dark ? 'text-rose-300' : 'text-rose-700'}`}>
                 <XCircle className="h-4 w-4" /> Jawabanmu {chosen || '-'} • Kunci {q.answer}
               </span>
             )
           ) : (
-            <span className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500/20 px-3 py-1 text-xs font-extrabold text-amber-300">
-              <BookOpenCheck className="h-4 w-4" /> Pembahasan Review TO
+            <span className={`inline-flex items-center gap-1.5 rounded-xl bg-amber-500/20 px-3 py-1 text-xs font-extrabold ${dark ? 'text-amber-300' : 'text-amber-800'}`}>
+              <BookOpenCheck className="h-4 w-4" /> Soal Tanpa Kunci Resmi
             </span>
           )}
         </div>
 
         <div className="flex items-center gap-1.5">
           {skdiBadge && (
-            <span className="rounded-lg bg-cyan-500/15 px-2 py-0.5 text-[11px] font-extrabold text-cyan-300">
+            <span className={`rounded-lg bg-cyan-500/15 px-2 py-0.5 text-[11px] font-extrabold ${dark ? 'text-cyan-300' : 'text-cyan-700'}`}>
               SKDI {skdiBadge}
             </span>
           )}
         </div>
       </div>
+
+      {/* BUG-S03: Notice for unverified questions */}
+      {!q.answerVerified && mode !== 'cbt' && (
+        <div
+          className={`rounded-2xl border p-3 text-xs leading-relaxed ${
+            dark ? 'border-amber-500/30 bg-amber-500/10 text-amber-200' : 'border-amber-300 bg-amber-50 text-amber-900'
+          }`}
+        >
+          Soal ini belum memiliki kunci resmi dari sumbernya. Simak video/pembahasan lalu <strong>nilai sendiri jawabanmu</strong> di bawah (<em>Lagi</em> = salah, <em>Sulit / Bisa / Mudah</em> = benar).
+        </div>
+      )}
+
+      {/* BUG-P05: Highlight why user's wrong choice differs from correct key */}
+      {q.answerVerified && chosen && chosen !== q.answer && (
+        <div className="space-y-2 rounded-2xl border border-rose-500/30 bg-rose-500/10 p-3.5">
+          <p className={`text-[11px] font-extrabold uppercase tracking-wider ${dark ? 'text-rose-300' : 'text-rose-700'}`}>
+            Pilihanmu ({chosen}) vs Kunci ({q.answer})
+          </p>
+          <div className={`rounded-xl p-2.5 text-xs leading-relaxed ${dark ? 'bg-slate-950/60 text-rose-200' : 'bg-white text-rose-900 border border-rose-200'}`}>
+            <span className="font-extrabold">Kamu pilih {chosen}: </span>
+            {q.optionRationales?.[chosen] || q.options[chosen]}
+          </div>
+          <div className={`rounded-xl p-2.5 text-xs leading-relaxed ${dark ? 'bg-emerald-950/50 text-emerald-200 border border-emerald-500/30' : 'bg-emerald-50 text-emerald-900 border border-emerald-200'}`}>
+            <span className="font-extrabold">Kunci benar {q.answer}: </span>
+            {q.optionRationales?.[q.answer] || q.options[q.answer]}
+          </div>
+        </div>
+      )}
 
       {/* 2. Inti Pembahasan (Kenapa Jawaban Ini Benar) */}
       {rationaleLines.length > 0 && (
@@ -247,10 +278,12 @@ export function PembahasanCard({
                     key={l}
                     className={`flex items-start gap-2.5 rounded-xl border px-3 py-2 text-xs leading-relaxed ${
                       isKey
-                        ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-100'
+                        ? dark
+                          ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-100'
+                          : 'border-emerald-400 bg-emerald-50 text-emerald-950'
                         : dark
                         ? 'border-slate-800 bg-slate-950/50 text-slate-300'
-                        : 'border-slate-200 bg-slate-50 text-slate-700'
+                        : 'border-slate-200 bg-slate-50 text-slate-800'
                     }`}
                   >
                     <span
@@ -278,7 +311,9 @@ export function PembahasanCard({
             {allMnemonics.map((mn, i) => (
               <span
                 key={i}
-                className="rounded-lg bg-amber-500/20 px-2.5 py-1 text-xs font-bold text-amber-200"
+                className={`rounded-lg bg-amber-500/20 px-2.5 py-1 text-xs font-bold ${
+                  dark ? 'text-amber-200' : 'text-amber-900'
+                }`}
               >
                 {mn}
               </span>
@@ -299,14 +334,14 @@ export function PembahasanCard({
             onClick={() => setShowTopicExpanded((v) => !v)}
             className="flex w-full items-center justify-between text-left"
           >
-            <span className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-cyan-400">
+            <span className={`flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider ${dark ? 'text-cyan-400' : 'text-cyan-700'}`}>
               <Layers className="h-3.5 w-3.5" />
               {topic ? `Materi & Klasifikasi: ${topic.title}` : 'Klasifikasi & Ringkasan Materi'}
             </span>
             {showTopicExpanded ? (
-              <ChevronUp className="h-4 w-4 text-cyan-400" />
+              <ChevronUp className={`h-4 w-4 ${dark ? 'text-cyan-400' : 'text-cyan-700'}`} />
             ) : (
-              <ChevronDown className="h-4 w-4 text-cyan-400" />
+              <ChevronDown className={`h-4 w-4 ${dark ? 'text-cyan-400' : 'text-cyan-700'}`} />
             )}
           </button>
 
@@ -317,14 +352,14 @@ export function PembahasanCard({
                 <div
                   key={`qsec-${sIdx}`}
                   className={`rounded-xl p-3 space-y-1.5 ${
-                    dark ? 'bg-slate-950/60' : 'bg-white'
+                    dark ? 'bg-slate-950/60' : 'bg-white border border-cyan-100'
                   }`}
                 >
-                  <p className="text-xs font-extrabold text-cyan-300">{sec.heading}</p>
+                  <p className={`text-xs font-extrabold ${dark ? 'text-cyan-300' : 'text-cyan-800'}`}>{sec.heading}</p>
                   <div className="space-y-1">
                     {sec.bullets.map((b, bi) => (
-                      <div key={bi} className="flex items-start gap-2 text-xs leading-relaxed text-slate-200">
-                        <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-cyan-400" />
+                      <div key={bi} className={`flex items-start gap-2 text-xs leading-relaxed ${dark ? 'text-slate-200' : 'text-slate-800'}`}>
+                        <span className={`mt-1.5 h-1 w-1 shrink-0 rounded-full ${dark ? 'bg-cyan-400' : 'bg-cyan-600'}`} />
                         <span>{b}</span>
                       </div>
                     ))}
@@ -338,14 +373,14 @@ export function PembahasanCard({
                   <div
                     key={`tsec-${tIdx}`}
                     className={`rounded-xl p-3 space-y-1.5 ${
-                      dark ? 'bg-slate-950/60' : 'bg-white'
+                      dark ? 'bg-slate-950/60' : 'bg-white border border-emerald-100'
                     }`}
                   >
-                    <p className="text-xs font-extrabold text-emerald-300">{sec.heading}</p>
+                    <p className={`text-xs font-extrabold ${dark ? 'text-emerald-300' : 'text-emerald-800'}`}>{sec.heading}</p>
                     <div className="space-y-1">
                       {sec.bullets.map((b, bi) => (
-                        <div key={bi} className="flex items-start gap-2 text-xs leading-relaxed text-slate-200">
-                          <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-emerald-400" />
+                        <div key={bi} className={`flex items-start gap-2 text-xs leading-relaxed ${dark ? 'text-slate-200' : 'text-slate-800'}`}>
+                          <span className={`mt-1.5 h-1 w-1 shrink-0 rounded-full ${dark ? 'bg-emerald-400' : 'bg-emerald-600'}`} />
                           <span>{b}</span>
                         </div>
                       ))}
@@ -355,7 +390,7 @@ export function PembahasanCard({
 
               {/* Fallback flat summary if legacy item without sections */}
               {slideSections.length === 0 && !topic && q.materiSummary && (
-                <p className="text-xs leading-relaxed text-slate-200">{q.materiSummary}</p>
+                <p className={`text-xs leading-relaxed ${dark ? 'text-slate-200' : 'text-slate-800'}`}>{q.materiSummary}</p>
               )}
             </div>
           )}
@@ -407,8 +442,8 @@ export function PembahasanCard({
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs font-bold text-rose-200 truncate">{v.title}</p>
-                  <p className="text-[10px] text-rose-300/75 truncate">{v.playlist}</p>
+                  <p className={`text-xs font-bold truncate ${dark ? 'text-rose-200' : 'text-rose-800'}`}>{v.title}</p>
+                  <p className={`text-[10px] truncate ${dark ? 'text-rose-300/75' : 'text-rose-600'}`}>{v.playlist}</p>
                 </div>
                 <span className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-1 text-xs font-extrabold text-white">
                   ▶ {v.timestamp}
@@ -416,7 +451,7 @@ export function PembahasanCard({
                 </span>
               </div>
               {v.snippet && (
-                <p className="text-[11px] italic text-slate-300/90 line-clamp-2">
+                <p className={`text-[11px] italic line-clamp-2 ${dark ? 'text-slate-300/90' : 'text-slate-600'}`}>
                   "{v.snippet}"
                 </p>
               )}
@@ -446,7 +481,9 @@ export function PembahasanCard({
               value={noteDraft}
               onChange={(e) => setNoteDraft(e.target.value)}
               placeholder="Tulis jembatan keledai atau catatan klinis pribadimu..."
-              className="w-full rounded-xl border border-slate-700 bg-slate-950 p-2.5 text-xs text-slate-100 focus:border-cyan-500 focus:outline-none"
+              className={`w-full rounded-xl border p-2.5 text-xs focus:border-cyan-500 focus:outline-none ${
+                dark ? 'border-slate-700 bg-slate-950 text-slate-100' : 'border-slate-300 bg-slate-50 text-slate-900'
+              }`}
               rows={2}
             />
             <div className="flex justify-end gap-2">
@@ -470,43 +507,33 @@ export function PembahasanCard({
         )}
       </div>
 
-      {/* 9. Active Recall SRS Buttons */}
+      {/* 9. Active Recall SRS Buttons (4-button interval preview, no auto-skip) */}
       {mode !== 'cbt' && (
-        <div className="border-t border-slate-800 pt-3">
+        <div className={`border-t pt-3 ${dark ? 'border-slate-800' : 'border-slate-200'}`}>
           <p className="mb-2 text-[11px] font-semibold text-slate-400">
             Jadwalkan Ulang Memori (Active Recall SRS):
           </p>
-          <div className="grid grid-cols-3 gap-2">
-            <button
-              onClick={() => onRate('again')}
-              className={`rounded-xl border py-2 text-xs font-bold ${
-                rated === 'again'
-                  ? 'border-rose-500 bg-rose-500/25 text-rose-200'
-                  : 'border-rose-500/30 bg-rose-500/10 text-rose-300'
-              }`}
-            >
-              Ulangi Besok
-            </button>
-            <button
-              onClick={() => onRate('hard')}
-              className={`rounded-xl border py-2 text-xs font-bold ${
-                rated === 'hard'
-                  ? 'border-amber-500 bg-amber-500/25 text-amber-200'
-                  : 'border-amber-500/30 bg-amber-500/10 text-amber-300'
-              }`}
-            >
-              Masih Ragu
-            </button>
-            <button
-              onClick={() => onRate('easy')}
-              className={`rounded-xl border py-2 text-xs font-bold ${
-                rated === 'easy'
-                  ? 'border-emerald-500 bg-emerald-500/25 text-emerald-200'
-                  : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
-              }`}
-            >
-              Paham Banget
-            </button>
+          <div className="grid grid-cols-4 gap-1.5">
+            {(
+              [
+                { key: 'again', label: 'Lagi', days: srsPreview.again, activeCls: 'border-rose-500 bg-rose-500/25 ring-2 ring-rose-500/40', idleCls: 'border-rose-500/30 bg-rose-500/10', textDark: 'text-rose-200', textLight: 'text-rose-800' },
+                { key: 'hard', label: 'Sulit', days: srsPreview.hard, activeCls: 'border-amber-500 bg-amber-500/25 ring-2 ring-amber-500/40', idleCls: 'border-amber-500/30 bg-amber-500/10', textDark: 'text-amber-200', textLight: 'text-amber-800' },
+                { key: 'good', label: 'Bisa', days: srsPreview.good, activeCls: 'border-cyan-500 bg-cyan-500/25 ring-2 ring-cyan-500/40', idleCls: 'border-cyan-500/30 bg-cyan-500/10', textDark: 'text-cyan-200', textLight: 'text-cyan-800' },
+                { key: 'easy', label: 'Mudah', days: srsPreview.easy, activeCls: 'border-emerald-500 bg-emerald-500/25 ring-2 ring-emerald-500/40', idleCls: 'border-emerald-500/30 bg-emerald-500/10', textDark: 'text-emerald-200', textLight: 'text-emerald-800' },
+              ] as const
+            ).map((btn) => (
+              <button
+                key={btn.key}
+                type="button"
+                onClick={() => onRate(btn.key)}
+                className={`flex flex-col items-center rounded-xl border py-2 px-1 text-xs font-bold transition ${
+                  rated === btn.key ? btn.activeCls : btn.idleCls
+                } ${dark ? btn.textDark : btn.textLight}`}
+              >
+                <span>{btn.label}</span>
+                <span className="text-[10px] font-semibold opacity-75">{btn.days}h</span>
+              </button>
+            ))}
           </div>
         </div>
       )}

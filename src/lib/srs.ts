@@ -67,6 +67,20 @@ export function updateSRSRecord(
   };
 }
 
+export function previewSRSIntervals(
+  prev: SRSRecord | undefined,
+  id: string,
+  specialty: string,
+  isCorrect: boolean
+): Record<SRSRating, number> {
+  return {
+    again: updateSRSRecord(prev, id, specialty, 'again', false).intervalDays,
+    hard: updateSRSRecord(prev, id, specialty, 'hard', isCorrect).intervalDays,
+    good: updateSRSRecord(prev, id, specialty, 'good', isCorrect).intervalDays,
+    easy: updateSRSRecord(prev, id, specialty, 'easy', isCorrect).intervalDays,
+  };
+}
+
 export function getDueIds(srsMap: Record<string, SRSRecord>): string[] {
   const today = todayISO();
   return Object.values(srsMap)

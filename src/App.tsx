@@ -4,7 +4,8 @@ import { Capacitor } from '@capacitor/core';
 import { ArrowUpCircle, Flame, Lock, Moon, Settings, Smartphone, Sun, WifiOff, X } from 'lucide-react';
 import { BottomNav, type TabId } from './components/BottomNav';
 import { QuizSession } from './components/QuizSession';
-import { loadAllQuestions, loadManifest, loadSpecialtyQuestions } from './lib/dataLoader';
+import { loadAllQuestions, loadIdMap, loadManifest, loadSpecialtyQuestions } from './lib/dataLoader';
+import { migrateProgress } from './lib/migrate';
 import { ENTRANCE_QUESTIONS_PER_SPECIALTY } from './lib/motivation';
 import {
   getPwaState,
@@ -22,14 +23,17 @@ import {
 } from './lib/srs';
 import { loadProgress, saveProgress, todayISO, defaultProgress } from './lib/storage';
 import {
+  APP_VERSION,
   checkForAppUpdate,
   shouldAutoCheck,
   type UpdateCheckResult,
 } from './lib/updater';
 import type {
   Flashcard,
+  IdMapData,
   ManifestData,
   QuizSessionConfig,
+  SRSRecord,
   StudyPlanConfig,
   UserProgress,
 } from './lib/types';
@@ -41,6 +45,7 @@ import { SettingsPage } from './pages/SettingsPage';
 import { StatsPage } from './pages/StatsPage';
 
 const ACCESS_KEY = 'ws_access_ok_v1';
+const SEEN_VERSION_KEY = 'studypro_seen_version';
 
 export default function App() {
   const [unlocked, setUnlocked] = useState<boolean>(() => localStorage.getItem(ACCESS_KEY) === '1');
@@ -59,6 +64,8 @@ export default function App() {
   const [pwaState, setPwaState] = useState<PwaState>(() => getPwaState());
   const [installBannerDismissed, setInstallBannerDismissed] = useState(false);
   const [exitToast, setExitToast] = useState(false);
+  const [showVersionToast, setShowVersionToast] = useState(false);
+  const idMapRef = useRef<IdMapData | null>(null);
   const modalBackHandlerRef = useRef<(() => boolean) | null>(null);
   const lastBackPressRef = useRef(0);
   const sessionRef = useRef(session);
@@ -204,6 +211,17 @@ export default function App() {
     loadManifest()
       .then(setManifest)
       .catch((err) => setLoadError(String(err)));
+    loadIdMap().then((map) => {
+      if (!map) return;
+      idMapRef.current = map;
+      setProgress((p) => migrateProgress(p, map));
+    });
+    const seen = localStorage.getItem(SEEN_VERSION_KEY);
+    if (seen && seen !== APP_VERSION) {
+      setShowVersionToast(true);
+    } else if (!seen) {
+      localStorage.setItem(SEEN_VERSION_KEY, APP_VERSION);
+    }
   }, [unlocked]);
 
   useEffect(() => {
@@ -293,16 +311,12 @@ export default function App() {
     questionId: string,
     specialty: string,
     isCorrect: boolean,
-    rating: SRSRating
+    rating: SRSRating,
+    prevSnapshot?: SRSRecord
   ) => {
     setProgress((prev) => {
-      const prevRec = prev.srs[questionId];
-      const nextRec = updateSRSRecord(prevRec, questionId, specialty, rating, isCorrect);
-      if (prevRec) {
-        // Keep attempt/correct counters from the initial answer event; only adjust SRS schedule
-        nextRec.attempts = prevRec.attempts;
-        nextRec.correctCount = prevRec.correctCount;
-      }
+      // BUG-L01 fix: always compute SRS schedule & counters cleanly from the pre-answer snapshot
+      const nextRec = updateSRSRecord(prevSnapshot, questionId, specialty, rating, isCorrect);
       return {
         ...prev,
         srs: { ...prev.srs, [questionId]: nextRec },
@@ -619,10 +633,27 @@ export default function App() {
         Boolean(progress.settings.includeExtra2025)
       );
       const verified = allQ.filter((q) => q.answerVerified);
-      // Proportional blueprint sampling
+      // Proportional blueprint sampling using normalized weights & largest remainder (T10)
+      const specs = manifest.specialties;
+      const totalWeight = specs.reduce((acc, s) => acc + s.weight, 0) || 100;
+      const rawQuotas = specs.map((s) => {
+        const exact = (s.weight / totalWeight) * count;
+        return { s, quota: Math.floor(exact), rem: exact - Math.floor(exact) };
+      });
+      let remaining = count - rawQuotas.reduce((acc, q) => acc + q.quota, 0);
+      rawQuotas
+        .slice()
+        .sort((a, b) => b.rem - a.rem)
+        .forEach((item) => {
+          if (remaining > 0) {
+            item.quota += 1;
+            remaining -= 1;
+          }
+        });
+
       let picked: typeof verified = [];
-      for (const s of manifest.specialties) {
-        const quota = Math.max(1, Math.round((s.weight / 100) * count));
+      for (const { s, quota } of rawQuotas) {
+        if (quota <= 0) continue;
         const specPool = shuffleArray(verified.filter((q) => q.specialty === s.id));
         picked.push(...specPool.slice(0, quota));
       }
@@ -855,6 +886,38 @@ export default function App() {
           </div>
         )}
 
+        {showVersionToast && (
+          <div className="mb-4 flex items-center justify-between gap-2 rounded-2xl border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-2.5 text-xs">
+            <span className="font-bold text-emerald-300">
+              Update v{APP_VERSION} aktif — cek Riwayat Update!
+            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  localStorage.setItem(SEEN_VERSION_KEY, APP_VERSION);
+                  setShowVersionToast(false);
+                  setShowSettings(true);
+                }}
+                className="rounded-lg bg-emerald-600 px-2.5 py-1 font-extrabold text-white"
+              >
+                Lihat
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  localStorage.setItem(SEEN_VERSION_KEY, APP_VERSION);
+                  setShowVersionToast(false);
+                }}
+                className="rounded-lg p-1 text-slate-400 hover:text-white"
+                aria-label="Tutup notifikasi update"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+
         {availableUpdate && availableUpdate.status === 'update_available' && (
           <div className="mb-4 flex items-center justify-between gap-2 rounded-2xl border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-2.5 text-xs">
             <div className="flex items-center gap-2 min-w-0">
@@ -899,7 +962,9 @@ export default function App() {
             onUpdateSettings={(patch) =>
               setProgress((p) => ({ ...p, settings: { ...p.settings, ...patch } }))
             }
-            onImportProgress={(next) => setProgress(next)}
+            onImportProgress={(next) =>
+              setProgress(idMapRef.current ? migrateProgress(next, idMapRef.current) : next)
+            }
             onResetProgress={() => {
               const fresh = defaultProgress();
               setProgress(fresh);

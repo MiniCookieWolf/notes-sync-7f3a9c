@@ -4,9 +4,12 @@ import {
   ArrowLeft,
   ArrowUpCircle,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Download,
   Eye,
   HardDriveDownload,
+  History,
   KeyRound,
   Layers,
   Lightbulb,
@@ -23,6 +26,7 @@ import {
   User,
   Vibrate,
 } from 'lucide-react';
+import { CHANGELOG, type ChangeType } from '../lib/changelog';
 import { prefetchAllOfflineData } from '../lib/dataLoader';
 import {
   checkAndApplyPwaUpdate,
@@ -144,6 +148,7 @@ export function SettingsPage({
   } | null>(null);
   const [resetStep, setResetStep] = useState<0 | 1 | 2 | 3>(0);
   const [resetDoneMsg, setResetDoneMsg] = useState('');
+  const [expandedChangelogVer, setExpandedChangelogVer] = useState<string>(CHANGELOG[0]?.version || '');
 
   useEffect(() => {
     const unsub = subscribePwaState(setPwaState);
@@ -881,6 +886,85 @@ export function SettingsPage({
             <RotateCcw className="h-3.5 w-3.5" /> Reset Semua Progress Belajar
           </button>
           {resetDoneMsg && <p className="text-[11px] font-semibold text-emerald-400">{resetDoneMsg}</p>}
+        </div>
+      </section>
+
+      {/* Section 5: Riwayat Update (Changelog) */}
+      <section className={cardCls}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <History className="h-4 w-4 text-emerald-400" />
+            <p className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
+              Riwayat Update
+            </p>
+          </div>
+          <div className="flex items-center gap-1.5 text-[10px] font-mono">
+            <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 font-bold text-emerald-400">
+              v{APP_VERSION}
+            </span>
+            <span className={`rounded-md px-2 py-0.5 font-semibold ${dark ? 'bg-slate-800 text-slate-300' : 'bg-slate-100 text-slate-600'}`}>
+              Data {manifest.generatedAt}
+              {manifest.dataVersion ? ` • ${manifest.dataVersion.slice(0, 6)}` : ''}
+            </span>
+          </div>
+        </div>
+
+        <div className="space-y-2 pt-1">
+          {CHANGELOG.map((entry) => {
+            const isOpen = expandedChangelogVer === entry.version;
+            const badgeStyle = (t: ChangeType) => {
+              if (t === 'fix') return dark ? 'bg-rose-500/20 text-rose-300' : 'bg-rose-100 text-rose-800';
+              if (t === 'data') return dark ? 'bg-cyan-500/20 text-cyan-300' : 'bg-cyan-100 text-cyan-800';
+              if (t === 'fitur') return dark ? 'bg-emerald-500/20 text-emerald-300' : 'bg-emerald-100 text-emerald-800';
+              return dark ? 'bg-amber-500/20 text-amber-300' : 'bg-amber-100 text-amber-800';
+            };
+            const badgeLabel = (t: ChangeType) => {
+              if (t === 'fix') return 'Perbaikan';
+              if (t === 'data') return 'Data';
+              if (t === 'fitur') return 'Fitur';
+              return 'Pipeline';
+            };
+
+            return (
+              <div
+                key={entry.version}
+                className={`rounded-xl border ${dark ? 'border-slate-800 bg-slate-950/60' : 'border-slate-200 bg-slate-50'}`}
+              >
+                <button
+                  type="button"
+                  onClick={() => setExpandedChangelogVer(isOpen ? '' : entry.version)}
+                  className="flex w-full items-center justify-between gap-2 p-3 text-left"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-xs font-extrabold text-emerald-400">
+                        v{entry.version}
+                      </span>
+                      <span className="text-[10px] text-slate-400">{entry.date}</span>
+                    </div>
+                    <p className="mt-0.5 text-xs font-bold truncate">{entry.title}</p>
+                  </div>
+                  {isOpen ? (
+                    <ChevronUp className="h-4 w-4 shrink-0 text-slate-400" />
+                  ) : (
+                    <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" />
+                  )}
+                </button>
+                {isOpen && (
+                  <div className={`space-y-2 border-t px-3 pb-3 pt-2.5 ${dark ? 'border-slate-800/70' : 'border-slate-200'}`}>
+                    {entry.changes.map((c, ci) => (
+                      <div key={ci} className="flex items-start gap-2 text-xs leading-relaxed">
+                        <span className={`mt-0.5 shrink-0 rounded px-1.5 py-0.5 text-[10px] font-extrabold ${badgeStyle(c.type)}`}>
+                          {badgeLabel(c.type)}
+                        </span>
+                        <span className={dark ? 'text-slate-200' : 'text-slate-700'}>{c.text}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       </section>
 

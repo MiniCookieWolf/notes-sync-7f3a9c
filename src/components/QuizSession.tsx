@@ -18,7 +18,7 @@ import {
 import { loadSpecialtyTopics } from '../lib/dataLoader';
 import { triggerHaptic } from '../lib/motivation';
 import type { SRSRating } from '../lib/srs';
-import type { QuizSessionConfig, SpecialtyMeta, TopicDetail, UserProgress } from '../lib/types';
+import type { QuizSessionConfig, SRSRecord, SpecialtyMeta, TopicDetail, UserProgress } from '../lib/types';
 import { PembahasanCard } from './PembahasanCard';
 import { ImageZoomModal } from './ImageZoomModal';
 
@@ -37,7 +37,8 @@ interface QuizSessionProps {
     questionId: string,
     specialty: string,
     isCorrect: boolean,
-    rating: SRSRating
+    rating: SRSRating,
+    prevSnapshot?: SRSRecord
   ) => void;
   onToggleBookmark: (questionId: string) => void;
   onSaveNote: (questionId: string, note: string) => void;
@@ -86,8 +87,11 @@ export function QuizSession({
   const [combo, setCombo] = useState(0);
   const [flagged, setFlagged] = useState<Set<number>>(new Set());
   const [showNavGrid, setShowNavGrid] = useState(false);
+  const [showExitConfirm, setShowExitConfirm] = useState(false);
   const [zoomImage, setZoomImage] = useState<string | null>(null);
   const [ratedByIdx, setRatedByIdx] = useState<Record<number, SRSRating>>({});
+  const [snapshotByIdx, setSnapshotByIdx] = useState<Record<number, SRSRecord | undefined>>({});
+  const [recordedByIdx, setRecordedByIdx] = useState<Record<number, boolean>>({});
   const [cbtSubmitted, setCbtSubmitted] = useState(false);
   const [entranceNotice, setEntranceNotice] = useState('');
   const [secondsLeft, setSecondsLeft] = useState(config.timeLimitSec || 0);
@@ -114,6 +118,9 @@ export function QuizSession({
     }
   }, [idx, q?.id, q?.specialty, q?.topicId, config.activeRecallFirst, cbtSubmitted]);
 
+  const needsCbtExitConfirm =
+    config.mode === 'cbt' && !cbtSubmitted && !config.isEntranceTest && answeredCount > 0;
+
   useEffect(() => {
     if (!registerBackHandler) return;
     registerBackHandler(() => {
@@ -121,14 +128,22 @@ export function QuizSession({
         setZoomImage(null);
         return true;
       }
+      if (showExitConfirm) {
+        setShowExitConfirm(false);
+        return true;
+      }
       if (showNavGrid) {
         setShowNavGrid(false);
+        return true;
+      }
+      if (needsCbtExitConfirm) {
+        setShowExitConfirm(true);
         return true;
       }
       return false;
     });
     return () => registerBackHandler(null);
-  }, [registerBackHandler, zoomImage, showNavGrid]);
+  }, [registerBackHandler, zoomImage, showExitConfirm, showNavGrid, needsCbtExitConfirm]);
 
   useEffect(() => {
     if (config.mode !== 'cbt' || cbtSubmitted || !config.timeLimitSec) return;
@@ -179,14 +194,24 @@ export function QuizSession({
     if (entranceNotice) setEntranceNotice('');
 
     if (config.mode !== 'cbt') {
+      // Save pre-answer SRS snapshot so manual rating never double-applies SRS steps (BUG-L01)
+      const preSnap = progress.srs[q.id];
+      setSnapshotByIdx((prev) => ({ ...prev, [idx]: preSnap }));
       setRevealedByIdx((prev) => ({ ...prev, [idx]: true }));
-      const correct = q.answerVerified ? letter === q.answer : true;
-      triggerHaptic(progress.settings.haptics, correct ? 15 : [25, 40, 25]);
-      setCombo((c) => (correct ? c + 1 : 0));
-      const elapsed = Math.max(5, Math.min(180, Math.round((Date.now() - questionStartMs) / 1000)));
-      const autoRating: SRSRating = correct ? 'good' : 'again';
-      setRatedByIdx((prev) => ({ ...prev, [idx]: autoRating }));
-      onRecordAnswer(q.id, q.specialty, correct, autoRating, elapsed);
+
+      if (q.answerVerified) {
+        const correct = letter === q.answer;
+        triggerHaptic(progress.settings.haptics, correct ? 15 : [25, 40, 25]);
+        setCombo((c) => (correct ? c + 1 : 0));
+        const elapsed = Math.max(5, Math.min(180, Math.round((Date.now() - questionStartMs) / 1000)));
+        const autoRating: SRSRating = correct ? 'good' : 'again';
+        setRatedByIdx((prev) => ({ ...prev, [idx]: autoRating }));
+        setRecordedByIdx((prev) => ({ ...prev, [idx]: true }));
+        onRecordAnswer(q.id, q.specialty, correct, autoRating, elapsed);
+      } else {
+        // BUG-S03: Unverified questions (e.g. Jawara/UKOMNAS without key) await user self-grading
+        triggerHaptic(progress.settings.haptics, 10);
+      }
     } else {
       if (config.isEntranceTest && onEntranceAnswer) {
         onEntranceAnswer(q.id, letter);
@@ -197,16 +222,15 @@ export function QuizSession({
 
   const handleManualRating = (rating: SRSRating) => {
     const correct = q.answerVerified ? chosen === q.answer : rating !== 'again';
-    const alreadyRecorded = Boolean(revealedByIdx[idx]);
+    const alreadyRecorded = Boolean(recordedByIdx[idx]);
     setRatedByIdx((prev) => ({ ...prev, [idx]: rating }));
     triggerHaptic(progress.settings.haptics, 12);
     if (alreadyRecorded && onAdjustSrsRating) {
-      onAdjustSrsRating(q.id, q.specialty, correct, rating);
+      onAdjustSrsRating(q.id, q.specialty, correct, rating, snapshotByIdx[idx]);
     } else {
-      onRecordAnswer(q.id, q.specialty, correct, rating, 15);
-    }
-    if (idx + 1 < questions.length) {
-      setIdx(idx + 1);
+      setRecordedByIdx((prev) => ({ ...prev, [idx]: true }));
+      const elapsed = Math.max(5, Math.min(180, Math.round((Date.now() - questionStartMs) / 1000)));
+      onRecordAnswer(q.id, q.specialty, correct, rating, elapsed);
     }
   };
 
@@ -225,8 +249,9 @@ export function QuizSession({
       const perSpec: Record<string, { t: number; c: number }> = {};
       const recordedAnswers: Array<{ questionId: string; specialty: string; isCorrect: boolean }> = [];
       questions.forEach((item, i) => {
+        if (!item.answerVerified) return;
         const sel = selectedByIdx[i];
-        const ok = item.answerVerified ? sel === item.answer : true;
+        const ok = sel === item.answer;
         recordedAnswers.push({ questionId: item.id, specialty: item.specialty, isCorrect: ok });
         if (!perSpec[item.specialty]) perSpec[item.specialty] = { t: 0, c: 0 };
         perSpec[item.specialty].t += 1;
@@ -257,9 +282,10 @@ export function QuizSession({
 
     setCbtSubmitted(true);
     questions.forEach((item, i) => {
+      if (!item.answerVerified) return;
       const sel = selectedByIdx[i];
       if (!sel) return;
-      const ok = item.answerVerified ? sel === item.answer : true;
+      const ok = sel === item.answer;
       onRecordAnswer(item.id, item.specialty, ok, ok ? 'good' : 'again', 45);
     });
   };
@@ -269,10 +295,11 @@ export function QuizSession({
     let answered = 0;
     let correct = 0;
     questions.forEach((item, i) => {
+      if (!item.answerVerified) return;
       const sel = selectedByIdx[i];
       if (!sel) return;
       answered += 1;
-      const ok = item.answerVerified ? sel === item.answer : true;
+      const ok = sel === item.answer;
       if (ok) correct += 1;
       if (!bySpec[item.specialty]) bySpec[item.specialty] = { total: 0, correct: 0 };
       bySpec[item.specialty].total += 1;
@@ -318,7 +345,10 @@ export function QuizSession({
       >
         <div className="mx-auto flex max-w-lg items-center justify-between gap-2">
           <button
-            onClick={finishAndClose}
+            onClick={() => {
+              if (needsCbtExitConfirm) setShowExitConfirm(true);
+              else finishAndClose();
+            }}
             className={`flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-semibold ${
               dark ? 'bg-slate-800 text-slate-200' : 'bg-slate-100 text-slate-700'
             }`}
@@ -450,7 +480,11 @@ export function QuizSession({
             >
               {specMeta?.shortName || q.specialty}
             </span>
-            <span className="rounded-full bg-slate-800/70 px-2.5 py-0.5 text-[11px] font-medium text-slate-300">
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                dark ? 'bg-slate-800/70 text-slate-300' : 'bg-slate-200 text-slate-700'
+              }`}
+            >
               {q.sourceBatch} • {q.sourceCategory.replace('_', ' ')}
             </span>
             {!q.answerVerified && (
@@ -639,6 +673,7 @@ export function QuizSession({
             dark={dark}
             mode={config.mode}
             rated={ratedByIdx[idx]}
+            srsSnapshot={snapshotByIdx[idx]}
             savedNote={progress.notes[q.id] || ''}
             onRate={handleManualRating}
             onSaveNote={(note) => onSaveNote(q.id, note)}
@@ -701,7 +736,10 @@ export function QuizSession({
           <div className={`w-full max-w-lg rounded-3xl p-5 max-h-[80vh] overflow-y-auto ${dark ? 'bg-slate-900' : 'bg-white'}`}>
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-sm font-bold">Navigasi Nomor ({questions.length} Soal)</h3>
-              <button onClick={() => setShowNavGrid(false)} className="rounded-full p-1 bg-slate-800 text-slate-300">
+              <button
+                onClick={() => setShowNavGrid(false)}
+                className={`rounded-full p-1 ${dark ? 'bg-slate-800 text-slate-300' : 'bg-slate-200 text-slate-700'}`}
+              >
                 <X className="h-4 w-4" />
               </button>
             </div>
@@ -719,18 +757,63 @@ export function QuizSession({
                     }}
                     className={`rounded-xl py-2 text-xs font-bold border ${
                       isCur
-                        ? 'border-cyan-400 bg-cyan-500/25 text-cyan-200'
+                        ? dark
+                          ? 'border-cyan-400 bg-cyan-500/25 text-cyan-200'
+                          : 'border-cyan-500 bg-cyan-50 text-cyan-800'
                         : isFlg
-                        ? 'border-amber-500/50 bg-amber-500/20 text-amber-300'
+                        ? dark
+                          ? 'border-amber-500/50 bg-amber-500/20 text-amber-300'
+                          : 'border-amber-400 bg-amber-50 text-amber-800'
                         : answered
-                        ? 'border-emerald-500/40 bg-emerald-500/20 text-emerald-300'
-                        : 'border-slate-800 bg-slate-800/50 text-slate-400'
+                        ? dark
+                          ? 'border-emerald-500/40 bg-emerald-500/20 text-emerald-300'
+                          : 'border-emerald-400 bg-emerald-50 text-emerald-800'
+                        : dark
+                        ? 'border-slate-800 bg-slate-800/50 text-slate-400'
+                        : 'border-slate-200 bg-slate-100 text-slate-600'
                     }`}
                   >
                     {i + 1}
                   </button>
                 );
               })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* CBT Early Exit Confirmation Modal (UI-04) */}
+      {showExitConfirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <div
+            className={`w-full max-w-xs space-y-4 rounded-3xl border p-5 text-center shadow-2xl ${
+              dark ? 'border-amber-500/40 bg-slate-900 text-slate-100' : 'border-amber-200 bg-white text-slate-900'
+            }`}
+          >
+            <h3 className="text-base font-black">Keluar dari Simulasi CBT?</h3>
+            <p className="text-xs text-slate-400 leading-relaxed">
+              Kamu sudah menjawab {answeredCount} dari {questions.length} soal dan CBT belum dikumpulkan. Jika keluar sekarang, jawaban CBT belum dinilai.
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setShowExitConfirm(false)}
+                className={`rounded-xl border py-2.5 text-xs font-bold ${
+                  dark ? 'border-slate-700 bg-slate-800 text-slate-200' : 'border-slate-300 bg-slate-100 text-slate-700'
+                }`}
+              >
+                Lanjut Ujian
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowExitConfirm(false);
+                  finishAndClose();
+                }}
+                className="rounded-xl bg-rose-600 py-2.5 text-xs font-extrabold text-white"
+              >
+                Ya, Keluar
+              </button>
             </div>
           </div>
         </div>
