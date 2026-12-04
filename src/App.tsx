@@ -3,6 +3,7 @@ import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { ArrowUpCircle, Flame, Lock, Moon, Settings, Smartphone, Sun, WifiOff, X } from 'lucide-react';
 import { BottomNav, type TabId } from './components/BottomNav';
+import { ImageZoomModal } from './components/ImageZoomModal';
 import { QuizSession } from './components/QuizSession';
 import { loadAllQuestions, loadIdMap, loadManifest, loadSpecialtyQuestions } from './lib/dataLoader';
 import { migrateProgress } from './lib/migrate';
@@ -35,6 +36,7 @@ import type {
   QuizSessionConfig,
   SRSRecord,
   StudyPlanConfig,
+  StudySubtopic,
   UserProgress,
 } from './lib/types';
 import { HomePage } from './pages/HomePage';
@@ -65,6 +67,7 @@ export default function App() {
   const [installBannerDismissed, setInstallBannerDismissed] = useState(false);
   const [exitToast, setExitToast] = useState(false);
   const [showVersionToast, setShowVersionToast] = useState(false);
+  const [zoomImageUrl, setZoomImageUrl] = useState<string | null>(null);
   const idMapRef = useRef<IdMapData | null>(null);
   const modalBackHandlerRef = useRef<(() => boolean) | null>(null);
   const lastBackPressRef = useRef(0);
@@ -72,13 +75,15 @@ export default function App() {
   const showSettingsRef = useRef(showSettings);
   const tabHistoryRef = useRef(tabHistory);
   const activeTabRef = useRef(activeTab);
+  const zoomImageUrlRef = useRef(zoomImageUrl);
 
   useEffect(() => {
     sessionRef.current = session;
     showSettingsRef.current = showSettings;
     tabHistoryRef.current = tabHistory;
     activeTabRef.current = activeTab;
-  }, [session, showSettings, tabHistory, activeTab]);
+    zoomImageUrlRef.current = zoomImageUrl;
+  }, [session, showSettings, tabHistory, activeTab, zoomImageUrl]);
 
   useEffect(() => subscribePwaState(setPwaState), []);
 
@@ -111,6 +116,10 @@ export default function App() {
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
     const handlePromise = CapacitorApp.addListener('backButton', () => {
+      if (zoomImageUrlRef.current) {
+        setZoomImageUrl(null);
+        return;
+      }
       if (modalBackHandlerRef.current && modalBackHandlerRef.current()) {
         return;
       }
@@ -162,6 +171,11 @@ export default function App() {
     const onPopState = () => {
       if (allowingExit) return;
 
+      if (zoomImageUrlRef.current) {
+        setZoomImageUrl(null);
+        window.history.pushState({ studyProGuard: true }, '');
+        return;
+      }
       if (modalBackHandlerRef.current && modalBackHandlerRef.current()) {
         window.history.pushState({ studyProGuard: true }, '');
         return;
@@ -431,6 +445,46 @@ export default function App() {
         questions: picked,
         mode: 'practice',
         activeRecallFirst: opts.activeRecall,
+      });
+    } finally {
+      setLoadingQuiz(false);
+    }
+  };
+
+  const toggleStudiedSubtopic = useCallback((subtopicId: string) => {
+    setProgress((p) => {
+      const cur = { ...(p.studiedSubtopics || {}) };
+      if (cur[subtopicId]) {
+        delete cur[subtopicId];
+      } else {
+        cur[subtopicId] = todayISO();
+      }
+      return { ...p, studiedSubtopics: cur };
+    });
+  }, []);
+
+  const launchSubtopicQuiz = async (specialty: string, subtopic: StudySubtopic) => {
+    if (!manifest) return;
+    setLoadingQuiz(true);
+    try {
+      const qs = await loadSpecialtyQuestions(specialty, false);
+      const idSet = new Set(subtopic.questionIds || []);
+      let pool = qs.filter((q) => idSet.has(q.id) && q.answerVerified);
+      if (pool.length === 0) {
+        pool = qs.filter((q) => q.studySubtopicId === subtopic.id && q.answerVerified);
+      }
+      if (pool.length === 0) {
+        pool = qs.filter((q) => q.answerVerified).slice(0, 15);
+      }
+      const specName = manifest.specialties.find((s) => s.id === specialty)?.shortName || specialty;
+      setSession({
+        title: `Latih: ${subtopic.title}`,
+        subtitle: `${specName} • ${pool.length} Soal`,
+        questions: shuffleArray(pool),
+        mode: 'practice',
+        activeRecallFirst: progress.settings.activeRecallDefault,
+        subtopicId: subtopic.id,
+        subtopicTitle: subtopic.title,
       });
     } finally {
       setLoadingQuiz(false);
@@ -787,6 +841,7 @@ export default function App() {
             notes: { ...p.notes, [id]: note },
           }))
         }
+        onToggleStudied={toggleStudiedSubtopic}
         onEntranceAnswer={handleEntranceAnswer}
         onCompleteEntranceTest={handleCompleteEntranceTest}
         registerBackHandler={registerModalBackHandler}
@@ -1050,6 +1105,10 @@ export default function App() {
                 manifest={manifest}
                 progress={progress}
                 onRateFlashcard={handleRateFlashcard}
+                onToggleStudied={toggleStudiedSubtopic}
+                onPracticeSubtopic={launchSubtopicQuiz}
+                onZoomImage={(src) => setZoomImageUrl(src)}
+                registerBackHandler={registerModalBackHandler}
               />
             )}
 
@@ -1072,6 +1131,14 @@ export default function App() {
           </>
         )}
       </main>
+
+      {zoomImageUrl && (
+        <ImageZoomModal
+          src={zoomImageUrl}
+          alt="Diagram Materi UKMPPD"
+          onClose={() => setZoomImageUrl(null)}
+        />
+      )}
 
       {exitToast && (
         <div className="fixed bottom-20 left-1/2 z-50 -translate-x-1/2 rounded-full bg-slate-800 px-4 py-2 text-xs font-bold text-white shadow-xl border border-slate-700">

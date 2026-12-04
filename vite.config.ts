@@ -57,7 +57,7 @@ export default defineConfig({
               cacheName: 'studypro-data-cache-v3',
               networkTimeoutSeconds: 4,
               expiration: {
-                maxEntries: 120,
+                maxEntries: 180,
                 maxAgeSeconds: 60 * 60 * 24 * 365
               },
               cacheableResponse: {

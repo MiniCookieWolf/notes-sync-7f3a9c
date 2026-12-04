@@ -46,11 +46,30 @@ export interface Question {
   mnemonics?: string[];
   explanationImages?: string[];
   topicId?: string;
+  classificationIds?: string[];
+  studySubtopicId?: string;
+  relatedSubtopicIds?: string[];
+  questionFocus?: QuestionFocus;
+  clinicalClues?: string[];
+  answerReasoning?: string;
+  reasoningSource?: ReasoningSource;
   keywords: string[];
   image?: string | null;
   alsoIn?: string[];
   videos: VideoRef[];
 }
+
+export type QuestionFocus =
+  | 'diagnosis'
+  | 'terapi'
+  | 'pemeriksaan'
+  | 'patofisiologi'
+  | 'klasifikasi'
+  | 'pencegahan'
+  | 'epidemiologi'
+  | 'etika';
+
+export type ReasoningSource = 'classification' | 'subtopic' | 'peer' | 'transcript';
 
 export interface Flashcard {
   id: string;
@@ -75,6 +94,9 @@ export interface SpecialtyMeta {
   verifiedCount: number;
   timestampedCount: number;
   flashcardCount: number;
+  studyTopicCount?: number;
+  studySubtopicCount?: number;
+  classificationCount?: number;
 }
 
 export interface ManifestData {
@@ -85,7 +107,14 @@ export interface ManifestData {
   verifiedQuestions: number;
   timestampedQuestions: number;
   exactTimestampQuestions: number;
+  topicLinkedQuestions?: number;
+  studyLinkedQuestions?: number;
+  enrichedReasoningQuestions?: number;
+  totalClassifications?: number;
+  totalStudyTopics?: number;
+  totalStudySubtopics?: number;
   totalFlashcards: number;
+  totalTopics?: number;
   totalVideos: number;
   totalPlaylists: number;
   specialties: SpecialtyMeta[];
@@ -211,6 +240,7 @@ export interface UserProgress {
   flashcardSrs: Record<string, SRSRecord>;
   bookmarks: string[];
   notes: Record<string, string>;
+  studiedSubtopics?: Record<string, string>;
   dailyLogs: Record<string, DailyLog>;
   planConfig: StudyPlanConfig;
   scheduleOffsetDays: number;
@@ -227,4 +257,115 @@ export interface QuizSessionConfig {
   timeLimitSec?: number;
   isEntranceTest?: boolean;
   initialAnswers?: Record<string, string>;
+  subtopicId?: string;
+  subtopicTitle?: string;
 }
+
+export interface ClassificationCard {
+  id: string;
+  heading: string;
+  skdi: string;
+  specialties: string[];
+  quickRule: string;
+  bullets: string[];
+}
+
+export interface StudySlideNote {
+  topicId: string;
+  title: string;
+  skdi: string;
+  sourceFile: string;
+  sections: MateriSection[];
+  mnemonics: string[];
+  slideImages: string[];
+}
+
+export interface StudyVideoTimestamp {
+  videoId: string;
+  title: string;
+  t: number;
+  ts: string;
+  url: string;
+  snippet: string;
+  keywords: string;
+}
+
+export interface StudySubtopic {
+  id: string;
+  specialty: string;
+  topicId: string;
+  topicTitle: string;
+  title: string;
+  skdi: string;
+  highYield: boolean;
+  summary: string;
+  keyClues: string[];
+  pathophysiology: string;
+  diagnostics: string[];
+  management: string[];
+  pitfalls: string[];
+  classificationIds: string[];
+  slideNotes: StudySlideNote[];
+  videoTimestamps: StudyVideoTimestamp[];
+  questionIds: string[];
+  questionCount: number;
+}
+
+export interface StudyTopicGroup {
+  id: string;
+  title: string;
+  subtitle: string;
+  subtopics: StudySubtopic[];
+}
+
+export interface SpecialtyStudyMaterial {
+  specialty: string;
+  name: string;
+  short: string;
+  weight: number;
+  color: string;
+  classificationIds: string[];
+  topicCount: number;
+  subtopicCount: number;
+  topics: StudyTopicGroup[];
+}
+
+export interface MaterialsIndexEntry {
+  id: string;
+  specialty: string;
+  topicId: string;
+  topicTitle: string;
+  title: string;
+  skdi: string;
+  highYield: boolean;
+  summary: string;
+  classificationIds: string[];
+  questionCount: number;
+  slideCount: number;
+  videoCount: number;
+}
+
+export interface MaterialsIndexSpecialty {
+  id: string;
+  name: string;
+  short: string;
+  weight: number;
+  color: string;
+  topicCount: number;
+  subtopicCount: number;
+  classificationCount: number;
+}
+
+export interface MaterialsIndexData {
+  generatedAt: string;
+  totalClassifications: number;
+  totalTopics: number;
+  totalSubtopics: number;
+  specialties: MaterialsIndexSpecialty[];
+  subtopics: MaterialsIndexEntry[];
+}
+
+export type StudyResourceTarget =
+  | { kind: 'classification'; card: ClassificationCard; highlightAnswer?: string; relatedSubtopics?: StudySubtopic[] }
+  | { kind: 'subtopic'; subtopic: StudySubtopic; classifications?: ClassificationCard[] }
+  | { kind: 'topic'; topic: TopicDetail; specialty?: string };

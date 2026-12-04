@@ -305,6 +305,41 @@ export function HomePage({
         </button>
       </section>
 
+      {/* Materi High-Yield & Klasifikasi Card */}
+      <section>
+        <button
+          type="button"
+          onClick={() => onOpenTab('library')}
+          className={`flex w-full items-center justify-between gap-3 rounded-2xl border p-3.5 text-left transition active:scale-[0.99] ${
+            dark
+              ? 'border-teal-700/50 bg-teal-950/30 hover:border-teal-500/70 text-slate-100'
+              : 'border-teal-200 bg-teal-50/80 hover:border-teal-400 text-slate-900'
+          }`}
+        >
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span
+                className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold uppercase ${
+                  dark ? 'bg-teal-900 text-teal-200' : 'bg-teal-700 text-white'
+                }`}
+              >
+                Materi High-Yield
+              </span>
+              <span className={`text-[11px] font-bold ${dark ? 'text-teal-300' : 'text-teal-800'}`}>
+                {Object.keys(progress.studiedSubtopics || {}).length}/{manifest.totalStudySubtopics ?? 176} subtopik dipelajari
+              </span>
+            </div>
+            <p className="mt-1.5 text-sm font-extrabold">
+              Ringkasan 18 Stase &amp; {manifest.totalClassifications ?? 116} Tabel Klasifikasi
+            </p>
+            <p className={`text-[11px] mt-0.5 ${dark ? 'text-slate-300' : 'text-slate-600'}`}>
+              Catatan SKDI, jembatan keledai, diagram Mediko, &amp; kuis per subtopik
+            </p>
+          </div>
+          <ArrowRight className={`h-5 w-5 shrink-0 ${dark ? 'text-teal-300' : 'text-teal-700'}`} />
+        </button>
+      </section>
+
       {/* Content Overview Footer */}
       <section
         className={`rounded-2xl border p-3.5 text-xs ${
@@ -317,8 +352,12 @@ export function HomePage({
             <strong className={dark ? 'text-slate-200' : 'text-slate-900'}>{manifest.totalFlashcards}</strong> Flashcard •{' '}
             <strong className={dark ? 'text-slate-200' : 'text-slate-900'}>{manifest.totalVideos}</strong> Video
           </span>
-          <button onClick={() => onOpenTab('library')} className="font-bold text-emerald-400">
-            Cari Video →
+          <button
+            type="button"
+            onClick={() => onOpenTab('library')}
+            className={`font-bold ${dark ? 'text-emerald-400' : 'text-emerald-700'}`}
+          >
+            Buka Materi →
           </button>
         </div>
       </section>

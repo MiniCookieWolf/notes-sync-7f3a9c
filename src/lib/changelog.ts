@@ -14,6 +14,33 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.10.0',
+    date: '2026-12-04',
+    title: 'Materi High-Yield 18 Stase & Alur Pikir Pembahasan',
+    changes: [
+      {
+        type: 'fitur',
+        text: 'Tab Materi kini menghadirkan ringkasan high-yield terstruktur untuk 78 topik (60 topik inti + catatan slide pelengkap) & 176 subtopik di seluruh 18 stase UKMPPD lengkap dengan progres "Sudah Dipelajari", gambar slide, timestamp video kuliah, dan tombol "Latih Soal Subtopik".',
+      },
+      {
+        type: 'fitur',
+        text: 'Setiap pembahasan soal kini dipandu oleh Alur Pikir Klinis 4 langkah (Bedah Kasus & Petunjuk Kunci → Konsep & Klasifikasi Penyakit → Kenapa Jawabannya [Kunci]? → Eliminasi Pengecoh & Jebakan Soal).',
+      },
+      {
+        type: 'fitur',
+        text: 'Sumber belajar terkait (tabel klasifikasi lengkap, subtopik high-yield, catatan slide Mediko, diagram zoom, & link video kuliah) dapat langsung diklik dari dalam pembahasan tanpa kehilangan progres kuis.',
+      },
+      {
+        type: 'data',
+        text: 'Memperluas pustaka klasifikasi & kriteria klinis menjadi 116 kartu (≥5 kartu per stase), menyertakan 3.592 rasional jawaban ilmiah tambahan untuk soal ringkas, dan menautkan ribuan soal ke subtopik materi secara deterministik.',
+      },
+      {
+        type: 'fix',
+        text: 'Perbaikan aksesibilitas tab WAI-ARIA, penampil modal referensi asli <dialog>, konversi angka video/playlist dinamis, dan kontras mode terang yang lebih tajam.',
+      },
+    ],
+  },
+  {
     version: '1.9.0',
     date: '2026-11-30',
     title: 'Integritas Data, Perbaikan SRS & Riwayat Update',

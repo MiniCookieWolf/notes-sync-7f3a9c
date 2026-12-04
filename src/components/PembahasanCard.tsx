@@ -1,25 +1,39 @@
 import { useState } from 'react';
 import {
+  AlertTriangle,
+  BookOpen,
   BookOpenCheck,
   CheckCircle2,
   ChevronDown,
-  ChevronUp,
   ExternalLink,
   Image as ImageIcon,
   Layers,
+  Lightbulb,
   MessageSquarePlus,
   PlayCircle,
   Sparkles,
+  Target,
   XCircle,
   ZoomIn,
 } from 'lucide-react';
+import { buildQuestionMindflow } from '../lib/mindflow';
 import { previewSRSIntervals, type SRSRating } from '../lib/srs';
-import type { Question, SRSRecord, TopicDetail } from '../lib/types';
+import type {
+  ClassificationCard,
+  Question,
+  SRSRecord,
+  StudyResourceTarget,
+  StudySubtopic,
+  TopicDetail,
+} from '../lib/types';
 
 interface PembahasanCardProps {
   q: Question;
   chosen: string;
   topic?: TopicDetail | null;
+  classificationsMap?: Record<string, ClassificationCard>;
+  studySubtopic?: StudySubtopic | null;
+  relatedSubtopics?: StudySubtopic[];
   dark: boolean;
   mode: 'practice' | 'cbt' | 'review';
   rated?: SRSRating;
@@ -28,6 +42,7 @@ interface PembahasanCardProps {
   onRate: (rating: SRSRating) => void;
   onSaveNote: (note: string) => void;
   onZoomImage: (url: string) => void;
+  onOpenResource?: (target: StudyResourceTarget) => void;
 }
 
 const LEAD_PHRASES = [
@@ -46,11 +61,10 @@ const LEAD_PHRASES = [
   'Catatan:',
 ];
 
-function renderFormattedLine(raw: string, idx: number) {
+function renderFormattedLine(raw: string, idx: number, dark: boolean) {
   const clean = raw.replace(/^•\s*/, '').trim();
   if (!clean) return null;
 
-  // Highlight known clinical lead-ins or `Label:` prefixes
   const colonIdx = clean.indexOf(':');
   const hasLead =
     LEAD_PHRASES.some((p) => clean.toLowerCase().startsWith(p.toLowerCase())) ||
@@ -58,7 +72,12 @@ function renderFormattedLine(raw: string, idx: number) {
 
   if (clean.endsWith(':')) {
     return (
-      <p key={idx} className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-400 pt-1">
+      <p
+        key={idx}
+        className={`text-[11px] font-extrabold uppercase tracking-wider pt-1 ${
+          dark ? 'text-emerald-300' : 'text-emerald-800'
+        }`}
+      >
         {clean}
       </p>
     );
@@ -66,11 +85,17 @@ function renderFormattedLine(raw: string, idx: number) {
 
   return (
     <div key={idx} className="flex items-start gap-2 text-xs leading-relaxed">
-      <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />
+      <span
+        className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${
+          dark ? 'bg-emerald-400' : 'bg-emerald-600'
+        }`}
+      />
       <p className="flex-1">
         {hasLead && colonIdx > 0 ? (
           <>
-            <strong className="font-bold text-emerald-300">{clean.slice(0, colonIdx + 1)}</strong>
+            <strong className={`font-bold ${dark ? 'text-emerald-300' : 'text-emerald-900'}`}>
+              {clean.slice(0, colonIdx + 1)}
+            </strong>
             {clean.slice(colonIdx + 1)}
           </>
         ) : (
@@ -134,6 +159,9 @@ export function PembahasanCard({
   q,
   chosen,
   topic,
+  classificationsMap = {},
+  studySubtopic = null,
+  relatedSubtopics = [],
   dark,
   mode,
   rated,
@@ -142,14 +170,17 @@ export function PembahasanCard({
   onRate,
   onSaveNote,
   onZoomImage,
+  onOpenResource,
 }: PembahasanCardProps) {
   const [showNoteBox, setShowNoteBox] = useState(false);
   const [noteDraft, setNoteDraft] = useState(savedNote);
-  const [showTopicExpanded, setShowTopicExpanded] = useState(true);
 
   const base = import.meta.env.BASE_URL;
   const isCorrect = q.answerVerified ? chosen === q.answer : rated !== 'again';
   const srsPreview = previewSRSIntervals(srsSnapshot, q.id, q.specialty, isCorrect);
+
+  const mindflow = buildQuestionMindflow(q, chosen || null, classificationsMap, studySubtopic, topic);
+
   const rationaleLines = mergeWrappedLines(
     (q.rationale || '')
       .split('\n')
@@ -157,11 +188,16 @@ export function PembahasanCard({
       .filter(Boolean)
   );
 
-  const hasOptionRationales = q.optionRationales && Object.keys(q.optionRationales).length > 0;
-  const slideSections = (q.materiSections || []).map((sec) => ({
-    ...sec,
-    bullets: mergeWrappedLines(sec.bullets || []),
-  }));
+  const hasOptionRationales = Boolean(q.optionRationales && Object.keys(q.optionRationales).length > 0);
+  const shownClassHeadings = new Set(mindflow.step2.concepts.map((c) => c.card.heading.toLowerCase()));
+
+  const extraSlideSections = (q.materiSections || [])
+    .filter((sec) => !shownClassHeadings.has((sec.heading || '').toLowerCase()))
+    .map((sec) => ({
+      ...sec,
+      bullets: mergeWrappedLines(sec.bullets || []),
+    }));
+
   const topicSections = (topic?.sections || []).map((sec) => ({
     ...sec,
     bullets: mergeWrappedLines(sec.bullets || []),
@@ -181,29 +217,51 @@ export function PembahasanCard({
   ).slice(0, 3);
 
   const skdiBadge =
-    slideSections.find((s) => s.skdi)?.skdi || topic?.skdi || '';
+    studySubtopic?.skdi ||
+    (q.materiSections || []).find((s) => s.skdi)?.skdi ||
+    topic?.skdi ||
+    mindflow.step2.concepts[0]?.card.skdi ||
+    '';
+
+  const subClassCards = mindflow.step2.concepts.map((c) => c.card);
+  const allRelatedSubtopics = [
+    ...(studySubtopic ? [studySubtopic] : []),
+    ...relatedSubtopics.filter((r) => r.id !== studySubtopic?.id),
+  ];
 
   return (
     <section
       className={`space-y-4 rounded-3xl border p-4 shadow-sm ${
-        dark ? 'border-slate-800 bg-slate-900/95' : 'border-slate-200 bg-white'
+        dark ? 'border-slate-800 bg-slate-900/95 text-slate-100' : 'border-slate-200 bg-white text-slate-900'
       }`}
     >
-      {/* 1. Result Banner + Key + SKDI */}
-      <div className={`flex flex-wrap items-center justify-between gap-2 border-b pb-3 ${dark ? 'border-slate-800/70' : 'border-slate-200'}`}>
-        <div className="flex items-center gap-2">
+      {/* Header Banner: Result + Key + SKDI */}
+      <div className={`flex flex-wrap items-center justify-between gap-2 border-b pb-3 ${dark ? 'border-slate-800/80' : 'border-slate-200'}`}>
+        <div className="flex flex-wrap items-center gap-2">
           {q.answerVerified ? (
             isCorrect ? (
-              <span className={`inline-flex items-center gap-1.5 rounded-xl bg-emerald-500/20 px-3 py-1 text-xs font-extrabold ${dark ? 'text-emerald-300' : 'text-emerald-700'}`}>
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1 text-xs font-extrabold ${
+                  dark ? 'bg-emerald-500/20 text-emerald-300' : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                }`}
+              >
                 <CheckCircle2 className="h-4 w-4" /> Benar • Kunci {q.answer}
               </span>
             ) : (
-              <span className={`inline-flex items-center gap-1.5 rounded-xl bg-rose-500/20 px-3 py-1 text-xs font-extrabold ${dark ? 'text-rose-300' : 'text-rose-700'}`}>
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1 text-xs font-extrabold ${
+                  dark ? 'bg-rose-500/20 text-rose-300' : 'bg-rose-50 text-rose-800 border border-rose-200'
+                }`}
+              >
                 <XCircle className="h-4 w-4" /> Jawabanmu {chosen || '-'} • Kunci {q.answer}
               </span>
             )
           ) : (
-            <span className={`inline-flex items-center gap-1.5 rounded-xl bg-amber-500/20 px-3 py-1 text-xs font-extrabold ${dark ? 'text-amber-300' : 'text-amber-800'}`}>
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1 text-xs font-extrabold ${
+                dark ? 'bg-amber-500/20 text-amber-300' : 'bg-amber-50 text-amber-900 border border-amber-300'
+              }`}
+            >
               <BookOpenCheck className="h-4 w-4" /> Soal Tanpa Kunci Resmi
             </span>
           )}
@@ -211,108 +269,502 @@ export function PembahasanCard({
 
         <div className="flex items-center gap-1.5">
           {skdiBadge && (
-            <span className={`rounded-lg bg-cyan-500/15 px-2 py-0.5 text-[11px] font-extrabold ${dark ? 'text-cyan-300' : 'text-cyan-700'}`}>
+            <span
+              className={`rounded-lg px-2 py-0.5 text-[11px] font-extrabold ${
+                dark ? 'bg-cyan-500/15 text-cyan-300' : 'bg-cyan-50 text-cyan-800 border border-cyan-200'
+              }`}
+            >
               SKDI {skdiBadge}
             </span>
           )}
         </div>
       </div>
 
-      {/* BUG-S03: Notice for unverified questions */}
+      {/* Notice for unverified questions */}
       {!q.answerVerified && mode !== 'cbt' && (
         <div
           className={`rounded-2xl border p-3 text-xs leading-relaxed ${
-            dark ? 'border-amber-500/30 bg-amber-500/10 text-amber-200' : 'border-amber-300 bg-amber-50 text-amber-900'
+            dark ? 'border-amber-500/30 bg-amber-500/10 text-amber-200' : 'border-amber-300 bg-amber-50 text-amber-950'
           }`}
         >
-          Soal ini belum memiliki kunci resmi dari sumbernya. Simak video/pembahasan lalu <strong>nilai sendiri jawabanmu</strong> di bawah (<em>Lagi</em> = salah, <em>Sulit / Bisa / Mudah</em> = benar).
+          Soal ini belum memiliki kunci resmi dari sumbernya. Simak alur pikir &amp; referensi lalu <strong>nilai sendiri jawabanmu</strong> di bawah (<em>Lagi</em> = salah, <em>Sulit / Bisa / Mudah</em> = benar).
         </div>
       )}
 
-      {/* BUG-P05: Highlight why user's wrong choice differs from correct key */}
-      {q.answerVerified && chosen && chosen !== q.answer && (
-        <div className="space-y-2 rounded-2xl border border-rose-500/30 bg-rose-500/10 p-3.5">
-          <p className={`text-[11px] font-extrabold uppercase tracking-wider ${dark ? 'text-rose-300' : 'text-rose-700'}`}>
-            Pilihanmu ({chosen}) vs Kunci ({q.answer})
+      {/* === ALUR PIKIR KLINIS (4-STEP MINDFLOW) === */}
+      <div className="space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <p
+            className={`text-[11px] font-extrabold uppercase tracking-wider flex items-center gap-1.5 ${
+              dark ? 'text-teal-300' : 'text-teal-800'
+            }`}
+          >
+            <Lightbulb className="h-3.5 w-3.5" /> Alur Pikir Klinis (Cara Membaca Soal)
           </p>
-          <div className={`rounded-xl p-2.5 text-xs leading-relaxed ${dark ? 'bg-slate-950/60 text-rose-200' : 'bg-white text-rose-900 border border-rose-200'}`}>
-            <span className="font-extrabold">Kamu pilih {chosen}: </span>
-            {q.optionRationales?.[chosen] || q.options[chosen]}
-          </div>
-          <div className={`rounded-xl p-2.5 text-xs leading-relaxed ${dark ? 'bg-emerald-950/50 text-emerald-200 border border-emerald-500/30' : 'bg-emerald-50 text-emerald-900 border border-emerald-200'}`}>
-            <span className="font-extrabold">Kunci benar {q.answer}: </span>
-            {q.optionRationales?.[q.answer] || q.options[q.answer]}
-          </div>
         </div>
-      )}
 
-      {/* 2. Inti Pembahasan (Kenapa Jawaban Ini Benar) */}
-      {rationaleLines.length > 0 && (
+        {/* STEP 1: Bedah Kasus & Petunjuk Kunci */}
         <div
-          className={`space-y-2 rounded-2xl border-l-4 border-emerald-500 p-3.5 ${
-            dark ? 'bg-slate-950/70 text-slate-200' : 'bg-emerald-50/70 text-slate-800'
+          className={`rounded-2xl border p-3.5 space-y-2 ${
+            dark ? 'border-slate-700/80 bg-slate-950/60' : 'border-slate-200 bg-slate-50/90'
           }`}
         >
-          <p className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-400">
-            Inti Pembahasan
-          </p>
-          <div className="space-y-1.5">
-            {rationaleLines.map((ln, i) => renderFormattedLine(ln, i))}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-xs font-extrabold">
+              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-teal-600 text-[11px] font-bold text-white">
+                1
+              </span>
+              Bedah Kasus &amp; Petunjuk Kunci
+            </span>
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                dark
+                  ? 'bg-sky-950 text-sky-300 border border-sky-700/60'
+                  : 'bg-sky-50 text-sky-800 border border-sky-200'
+              }`}
+            >
+              Fokus: {mindflow.step1.focusLabel}
+            </span>
           </div>
-        </div>
-      )}
 
-      {/* 3. Analisis Opsi A-E */}
-      {hasOptionRationales && (
-        <div className="space-y-2">
-          <p className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
-            Analisis Pilihan A–E
+          <p className={`text-xs leading-relaxed ${dark ? 'text-slate-300' : 'text-slate-700'}`}>
+            {mindflow.step1.strategyTip}
           </p>
-          <div className="space-y-1.5">
-            {(['A', 'B', 'C', 'D', 'E'] as const)
-              .filter((l) => q.optionRationales[l])
-              .map((l) => {
-                const isKey = q.answer === l;
-                return (
-                  <div
-                    key={l}
-                    className={`flex items-start gap-2.5 rounded-xl border px-3 py-2 text-xs leading-relaxed ${
-                      isKey
-                        ? dark
-                          ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-100'
-                          : 'border-emerald-400 bg-emerald-50 text-emerald-950'
-                        : dark
-                        ? 'border-slate-800 bg-slate-950/50 text-slate-300'
-                        : 'border-slate-200 bg-slate-50 text-slate-800'
-                    }`}
-                  >
-                    <span
-                      className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[10px] font-extrabold ${
-                        isKey ? 'bg-emerald-500 text-white' : 'bg-slate-700 text-slate-200'
+
+          {mindflow.step1.clues.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 pt-0.5">
+              {mindflow.step1.clues.map((clue, i) => (
+                <span
+                  key={i}
+                  className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${
+                    dark
+                      ? 'bg-slate-800 text-amber-200 border border-slate-700'
+                      : 'bg-amber-50 text-amber-900 border border-amber-200'
+                  }`}
+                >
+                  <Target className="h-3 w-3 shrink-0 opacity-80" />
+                  {clue}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* STEP 2: Konsep & Klasifikasi Penyakit */}
+        {(mindflow.step2.concepts.length > 0 || mindflow.step2.subtopicSummary) && (
+          <div
+            className={`rounded-2xl border p-3.5 space-y-2.5 ${
+              dark ? 'border-indigo-700/50 bg-indigo-950/20' : 'border-indigo-200 bg-indigo-50/50'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-extrabold">
+                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-indigo-600 text-[11px] font-bold text-white">
+                  2
+                </span>
+                Konsep &amp; Klasifikasi Penyakit
+              </span>
+            </div>
+
+            {mindflow.step2.concepts.map((preview) => (
+              <div
+                key={preview.card.id}
+                className={`rounded-xl border p-3 space-y-2 ${
+                  dark ? 'border-indigo-700/60 bg-slate-900/90' : 'border-indigo-200 bg-white'
+                }`}
+              >
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <p className={`text-xs font-extrabold ${dark ? 'text-indigo-300' : 'text-indigo-900'}`}>
+                      {preview.card.heading}
+                    </p>
+                    {preview.card.quickRule && (
+                      <p className={`text-[11px] mt-0.5 leading-snug ${dark ? 'text-slate-300' : 'text-slate-600'}`}>
+                        {preview.card.quickRule}
+                      </p>
+                    )}
+                  </div>
+                  {onOpenResource && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onOpenResource({
+                          kind: 'classification',
+                          card: preview.card,
+                          highlightAnswer: mindflow.step3.answerText,
+                          relatedSubtopics: allRelatedSubtopics,
+                        })
+                      }
+                      className={`shrink-0 inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                        dark
+                          ? 'bg-indigo-900 text-indigo-100 hover:bg-indigo-800'
+                          : 'bg-indigo-100 text-indigo-900 hover:bg-indigo-200'
                       }`}
                     >
-                      {l}
-                    </span>
-                    <p className="flex-1">{q.optionRationales[l]}</p>
-                  </div>
-                );
-              })}
+                      <Layers className="h-3 w-3" />
+                      Lihat Tabel Lengkap ({preview.card.bullets.length} poin)
+                    </button>
+                  )}
+                </div>
+
+                <div className="space-y-1">
+                  {preview.matchedBullets.map((b, bi) => (
+                    <div
+                      key={bi}
+                      className={`rounded-lg px-2.5 py-1.5 text-xs leading-relaxed border ${
+                        dark
+                          ? 'bg-emerald-950/40 border-emerald-700/50 text-emerald-100'
+                          : 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                      }`}
+                    >
+                      {b}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+
+            {mindflow.step2.subtopicSummary && (
+              <div
+                className={`rounded-xl border p-3 space-y-1.5 ${
+                  dark ? 'border-slate-700/80 bg-slate-900/75' : 'border-slate-200 bg-white'
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className={`text-xs font-bold ${dark ? 'text-teal-300' : 'text-teal-800'}`}>
+                    {mindflow.step2.subtopicTitle || 'Ringkasan Materi Inti'}
+                  </span>
+                  {studySubtopic && onOpenResource && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onOpenResource({
+                          kind: 'subtopic',
+                          subtopic: studySubtopic,
+                          classifications: subClassCards,
+                        })
+                      }
+                      className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                        dark
+                          ? 'bg-teal-900 text-teal-100 hover:bg-teal-800'
+                          : 'bg-teal-100 text-teal-900 hover:bg-teal-200'
+                      }`}
+                    >
+                      <BookOpen className="h-3 w-3" />
+                      Buka Materi Lengkap
+                    </button>
+                  )}
+                </div>
+                <p className={`text-xs leading-relaxed ${dark ? 'text-slate-200' : 'text-slate-700'}`}>
+                  {mindflow.step2.subtopicSummary}
+                </p>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* STEP 3: Kenapa Jawabannya [Kunci]? */}
+        <div
+          className={`rounded-2xl border-l-4 border-emerald-500 border p-3.5 space-y-2 ${
+            dark ? 'border-emerald-700/60 bg-emerald-950/20' : 'border-emerald-200 bg-emerald-50/70'
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-xs font-extrabold">
+              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-600 text-[11px] font-bold text-white">
+                3
+              </span>
+              Kenapa Jawabannya {mindflow.step3.answerKey ? `${mindflow.step3.answerKey}` : 'Ini'}?
+            </span>
+            <span
+              className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                dark ? 'bg-emerald-900/80 text-emerald-200' : 'bg-emerald-200/80 text-emerald-900'
+              }`}
+            >
+              {mindflow.step3.sourceLabel}
+            </span>
+          </div>
+
+          {mindflow.step3.answerText && (
+            <div
+              className={`rounded-xl px-3 py-2 text-xs font-bold ${
+                dark
+                  ? 'bg-emerald-900/40 text-emerald-200 border border-emerald-700/50'
+                  : 'bg-white text-emerald-900 border border-emerald-200'
+              }`}
+            >
+              Kunci {mindflow.step3.answerKey}: {mindflow.step3.answerText}
+            </div>
+          )}
+
+          {mindflow.step3.source === 'official' && rationaleLines.length > 0 ? (
+            <div className="space-y-1.5">
+              {rationaleLines.map((ln, i) => renderFormattedLine(ln, i, dark))}
+            </div>
+          ) : (
+            <p className={`text-xs leading-relaxed ${dark ? 'text-slate-100' : 'text-slate-800'}`}>
+              {mindflow.step3.reasoning}
+            </p>
+          )}
+
+          {mindflow.step3.extraNote && (
+            <p className={`text-xs leading-relaxed pt-1 border-t ${dark ? 'border-emerald-800/50 text-emerald-200' : 'border-emerald-200 text-emerald-900'}`}>
+              {mindflow.step3.extraNote}
+            </p>
+          )}
+        </div>
+
+        {/* STEP 4: Eliminasi Pengecoh & Jebakan Soal */}
+        {(mindflow.step4.chosenWrong || hasOptionRationales || mindflow.step4.pitfalls.length > 0) && (
+          <div
+            className={`rounded-2xl border p-3.5 space-y-2.5 ${
+              dark ? 'border-slate-700/80 bg-slate-950/60' : 'border-slate-200 bg-slate-50/90'
+            }`}
+          >
+            <div className="flex items-center gap-1.5 text-xs font-extrabold">
+              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-rose-600 text-[11px] font-bold text-white">
+                4
+              </span>
+              Eliminasi Pengecoh &amp; Jebakan Soal
+            </div>
+
+            {mindflow.step4.chosenWrong && (
+              <div
+                className={`space-y-2 rounded-xl border p-3 ${
+                  dark ? 'border-rose-500/35 bg-rose-950/25' : 'border-rose-200 bg-rose-50'
+                }`}
+              >
+                <p className={`text-[11px] font-extrabold uppercase tracking-wider ${dark ? 'text-rose-300' : 'text-rose-800'}`}>
+                  Pilihanmu ({mindflow.step4.chosenWrong.letter}) vs Kunci ({q.answer})
+                </p>
+                <div
+                  className={`rounded-lg p-2.5 text-xs leading-relaxed ${
+                    dark ? 'bg-slate-950/70 text-rose-200' : 'bg-white text-rose-900 border border-rose-200'
+                  }`}
+                >
+                  <span className="font-extrabold">Kamu pilih {mindflow.step4.chosenWrong.letter}: </span>
+                  {mindflow.step4.chosenWrong.rationale}
+                </div>
+                <div
+                  className={`rounded-lg p-2.5 text-xs leading-relaxed ${
+                    dark
+                      ? 'bg-emerald-950/50 text-emerald-200 border border-emerald-500/30'
+                      : 'bg-emerald-50 text-emerald-900 border border-emerald-200'
+                  }`}
+                >
+                  <span className="font-extrabold">Kunci benar {q.answer}: </span>
+                  {q.optionRationales?.[q.answer] || q.options[q.answer]}
+                </div>
+              </div>
+            )}
+
+            {hasOptionRationales && (
+              <div className="space-y-1.5">
+                <p className={`text-[11px] font-bold uppercase tracking-wider ${dark ? 'text-slate-400' : 'text-slate-600'}`}>
+                  Analisis Opsi A–E
+                </p>
+                {(['A', 'B', 'C', 'D', 'E'] as const)
+                  .filter((l) => q.optionRationales[l])
+                  .map((l) => {
+                    const isKey = q.answer === l;
+                    return (
+                      <div
+                        key={l}
+                        className={`flex items-start gap-2.5 rounded-xl border px-3 py-2 text-xs leading-relaxed ${
+                          isKey
+                            ? dark
+                              ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-100'
+                              : 'border-emerald-400 bg-emerald-50 text-emerald-950'
+                            : dark
+                              ? 'border-slate-800 bg-slate-900/80 text-slate-300'
+                              : 'border-slate-200 bg-white text-slate-800'
+                        }`}
+                      >
+                        <span
+                          className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[10px] font-extrabold ${
+                            isKey
+                              ? 'bg-emerald-600 text-white'
+                              : dark
+                                ? 'bg-slate-700 text-slate-200'
+                                : 'bg-slate-200 text-slate-800'
+                          }`}
+                        >
+                          {l}
+                        </span>
+                        <p className="flex-1">{q.optionRationales[l]}</p>
+                      </div>
+                    );
+                  })}
+              </div>
+            )}
+
+            {mindflow.step4.pitfalls.length > 0 && (
+              <div
+                className={`rounded-xl border p-3 space-y-1 text-xs leading-relaxed ${
+                  dark
+                    ? 'border-amber-600/40 bg-amber-950/30 text-amber-100'
+                    : 'border-amber-300 bg-amber-50 text-amber-950'
+                }`}
+              >
+                <div className={`text-[11px] font-extrabold uppercase tracking-wider flex items-center gap-1 ${dark ? 'text-amber-300' : 'text-amber-800'}`}>
+                  <AlertTriangle className="h-3.5 w-3.5" />
+                  Jebakan Soal UKMPPD
+                </div>
+                <ul className="list-disc pl-4 space-y-1">
+                  {mindflow.step4.pitfalls.map((pf, i) => (
+                    <li key={i}>{pf}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* === SUMBER BELAJAR TERKAIT (KLIK UNTUK PELAJARI) === */}
+      {(mindflow.step2.concepts.length > 0 ||
+        allRelatedSubtopics.length > 0 ||
+        topic ||
+        visualImages.length > 0 ||
+        (q.videos && q.videos.length > 0)) && (
+        <div
+          className={`rounded-2xl border p-3.5 space-y-2 ${
+            dark ? 'border-slate-800 bg-slate-950/60' : 'border-slate-200 bg-slate-50'
+          }`}
+        >
+          <p className={`text-[11px] font-extrabold uppercase tracking-wider ${dark ? 'text-slate-300' : 'text-slate-700'}`}>
+            Sumber Belajar Terkait (Klik untuk Pelajari)
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {mindflow.step2.concepts.map((c) =>
+              onOpenResource ? (
+                <button
+                  key={`chip-cls-${c.card.id}`}
+                  type="button"
+                  onClick={() =>
+                    onOpenResource({
+                      kind: 'classification',
+                      card: c.card,
+                      highlightAnswer: mindflow.step3.answerText,
+                      relatedSubtopics: allRelatedSubtopics,
+                    })
+                  }
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-bold transition-colors ${
+                    dark
+                      ? 'border-indigo-700/70 bg-indigo-950/60 text-indigo-200 hover:bg-indigo-900'
+                      : 'border-indigo-200 bg-indigo-50 text-indigo-800 hover:bg-indigo-100'
+                  }`}
+                >
+                  <Layers className="h-3.5 w-3.5 shrink-0" />
+                  {c.card.heading}
+                </button>
+              ) : null
+            )}
+
+            {allRelatedSubtopics.map((sub, i) =>
+              onOpenResource ? (
+                <button
+                  key={`chip-sub-${sub.id}`}
+                  type="button"
+                  onClick={() =>
+                    onOpenResource({
+                      kind: 'subtopic',
+                      subtopic: sub,
+                      classifications: subClassCards,
+                    })
+                  }
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-bold transition-colors ${
+                    i === 0
+                      ? dark
+                        ? 'border-teal-700/70 bg-teal-950/60 text-teal-200 hover:bg-teal-900'
+                        : 'border-teal-200 bg-teal-50 text-teal-800 hover:bg-teal-100'
+                      : dark
+                        ? 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
+                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  <BookOpen className="h-3.5 w-3.5 shrink-0" />
+                  {i === 0 ? `Materi Utama: ${sub.title}` : `Topik Terkait: ${sub.title}`}
+                </button>
+              ) : null
+            )}
+
+            {topic && onOpenResource && (
+              <button
+                type="button"
+                onClick={() =>
+                  onOpenResource({
+                    kind: 'topic',
+                    topic,
+                    specialty: q.specialty,
+                  })
+                }
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-bold transition-colors ${
+                  dark
+                    ? 'border-cyan-700/70 bg-cyan-950/50 text-cyan-200 hover:bg-cyan-900'
+                    : 'border-cyan-200 bg-cyan-50 text-cyan-800 hover:bg-cyan-100'
+                }`}
+              >
+                <BookOpenCheck className="h-3.5 w-3.5 shrink-0" />
+                Slide Mediko: {topic.title}
+              </button>
+            )}
+
+            {visualImages.length > 0 && (
+              <button
+                type="button"
+                onClick={() => onZoomImage(visualImages[0])}
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-bold transition-colors ${
+                  dark
+                    ? 'border-violet-700/70 bg-violet-950/50 text-violet-200 hover:bg-violet-900'
+                    : 'border-violet-200 bg-violet-50 text-violet-800 hover:bg-violet-100'
+                }`}
+              >
+                <ZoomIn className="h-3.5 w-3.5 shrink-0" />
+                Lihat Diagram ({visualImages.length})
+              </button>
+            )}
+
+            {q.videos && q.videos.length > 0 && (
+              <a
+                href={q.videos[0].url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-bold transition-colors ${
+                  dark
+                    ? 'border-rose-700/70 bg-rose-950/50 text-rose-200 hover:bg-rose-900'
+                    : 'border-rose-200 bg-rose-50 text-rose-800 hover:bg-rose-100'
+                }`}
+              >
+                <PlayCircle className="h-3.5 w-3.5 shrink-0" />
+                Video ▶ {q.videos[0].timestamp}
+                <ExternalLink className="h-3 w-3 shrink-0" />
+              </a>
+            )}
           </div>
         </div>
       )}
 
-      {/* 4. Jembatan Keledai / Mnemonic Callout */}
+      {/* Jembatan Keledai / Mnemonic Callout */}
       {allMnemonics.length > 0 && (
-        <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3.5 space-y-2">
-          <p className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-amber-400">
-            <Sparkles className="h-3.5 w-3.5" /> Jembatan Keledai & Poin Hafalan
+        <div
+          className={`rounded-2xl border p-3.5 space-y-2 ${
+            dark ? 'border-amber-500/30 bg-amber-500/10' : 'border-amber-200 bg-amber-50'
+          }`}
+        >
+          <p
+            className={`flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider ${
+              dark ? 'text-amber-300' : 'text-amber-800'
+            }`}
+          >
+            <Sparkles className="h-3.5 w-3.5" /> Jembatan Keledai &amp; Poin Hafalan
           </p>
           <div className="flex flex-wrap gap-1.5">
             {allMnemonics.map((mn, i) => (
               <span
                 key={i}
-                className={`rounded-lg bg-amber-500/20 px-2.5 py-1 text-xs font-bold ${
-                  dark ? 'text-amber-200' : 'text-amber-900'
+                className={`rounded-lg px-2.5 py-1 text-xs font-bold ${
+                  dark ? 'bg-amber-500/20 text-amber-200' : 'bg-amber-200/70 text-amber-950'
                 }`}
               >
                 {mn}
@@ -322,94 +774,109 @@ export function PembahasanCard({
         </div>
       )}
 
-      {/* 5. Detail Penyakit, Klasifikasi & Ringkasan Slide Mediko */}
-      {(slideSections.length > 0 || topic || q.materiSummary) && (
-        <div
-          className={`rounded-2xl border p-3.5 space-y-3 ${
+      {/* Materi Slide Tambahan (Collapsed by Default) */}
+      {(extraSlideSections.length > 0 || topicSections.length > 0) && (
+        <details
+          className={`rounded-2xl border ${
             dark ? 'border-cyan-500/25 bg-cyan-950/15' : 'border-cyan-200 bg-cyan-50/50'
           }`}
         >
-          <button
-            type="button"
-            onClick={() => setShowTopicExpanded((v) => !v)}
-            className="flex w-full items-center justify-between text-left"
+          <summary
+            className={`flex w-full cursor-pointer select-none items-center justify-between p-3.5 text-[11px] font-extrabold uppercase tracking-wider list-none ${
+              dark ? 'text-cyan-300' : 'text-cyan-800'
+            }`}
           >
-            <span className={`flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider ${dark ? 'text-cyan-400' : 'text-cyan-700'}`}>
+            <span className="flex items-center gap-1.5">
               <Layers className="h-3.5 w-3.5" />
-              {topic ? `Materi & Klasifikasi: ${topic.title}` : 'Klasifikasi & Ringkasan Materi'}
+              Materi Slide Tambahan ({extraSlideSections.length + topicSections.length} bagian)
             </span>
-            {showTopicExpanded ? (
-              <ChevronUp className={`h-4 w-4 ${dark ? 'text-cyan-400' : 'text-cyan-700'}`} />
-            ) : (
-              <ChevronDown className={`h-4 w-4 ${dark ? 'text-cyan-400' : 'text-cyan-700'}`} />
-            )}
-          </button>
+            <ChevronDown className="h-4 w-4 shrink-0" />
+          </summary>
 
-          {showTopicExpanded && (
-            <div className="space-y-3 pt-1">
-              {/* Question-level slide sections (Baper / SPend / TO Akbar / Drilling) */}
-              {slideSections.map((sec, sIdx) => (
-                <div
-                  key={`qsec-${sIdx}`}
-                  className={`rounded-xl p-3 space-y-1.5 ${
-                    dark ? 'bg-slate-950/60' : 'bg-white border border-cyan-100'
-                  }`}
-                >
-                  <p className={`text-xs font-extrabold ${dark ? 'text-cyan-300' : 'text-cyan-800'}`}>{sec.heading}</p>
-                  <div className="space-y-1">
-                    {sec.bullets.map((b, bi) => (
-                      <div key={bi} className={`flex items-start gap-2 text-xs leading-relaxed ${dark ? 'text-slate-200' : 'text-slate-800'}`}>
-                        <span className={`mt-1.5 h-1 w-1 shrink-0 rounded-full ${dark ? 'bg-cyan-400' : 'bg-cyan-600'}`} />
-                        <span>{b}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ))}
-
-              {/* Linked Disease/Classification Knowledge Card from Nov/Agt Materi */}
-              {topic &&
-                topicSections.map((sec, tIdx) => (
-                  <div
-                    key={`tsec-${tIdx}`}
-                    className={`rounded-xl p-3 space-y-1.5 ${
-                      dark ? 'bg-slate-950/60' : 'bg-white border border-emerald-100'
-                    }`}
-                  >
-                    <p className={`text-xs font-extrabold ${dark ? 'text-emerald-300' : 'text-emerald-800'}`}>{sec.heading}</p>
-                    <div className="space-y-1">
-                      {sec.bullets.map((b, bi) => (
-                        <div key={bi} className={`flex items-start gap-2 text-xs leading-relaxed ${dark ? 'text-slate-200' : 'text-slate-800'}`}>
-                          <span className={`mt-1.5 h-1 w-1 shrink-0 rounded-full ${dark ? 'bg-emerald-400' : 'bg-emerald-600'}`} />
-                          <span>{b}</span>
-                        </div>
-                      ))}
+          <div className="space-y-3 px-3.5 pb-3.5">
+            {extraSlideSections.map((sec, sIdx) => (
+              <div
+                key={`qsec-${sIdx}`}
+                className={`rounded-xl p-3 space-y-1.5 ${
+                  dark ? 'bg-slate-950/60' : 'bg-white border border-cyan-100'
+                }`}
+              >
+                <p className={`text-xs font-extrabold ${dark ? 'text-cyan-300' : 'text-cyan-900'}`}>
+                  {sec.heading}
+                </p>
+                <div className="space-y-1">
+                  {sec.bullets.map((b, bi) => (
+                    <div
+                      key={bi}
+                      className={`flex items-start gap-2 text-xs leading-relaxed ${
+                        dark ? 'text-slate-200' : 'text-slate-800'
+                      }`}
+                    >
+                      <span
+                        className={`mt-1.5 h-1 w-1 shrink-0 rounded-full ${
+                          dark ? 'bg-cyan-400' : 'bg-cyan-700'
+                        }`}
+                      />
+                      <span>{b}</span>
                     </div>
-                  </div>
-                ))}
+                  ))}
+                </div>
+              </div>
+            ))}
 
-              {/* Fallback flat summary if legacy item without sections */}
-              {slideSections.length === 0 && !topic && q.materiSummary && (
-                <p className={`text-xs leading-relaxed ${dark ? 'text-slate-200' : 'text-slate-800'}`}>{q.materiSummary}</p>
-              )}
-            </div>
-          )}
-        </div>
+            {topicSections.map((sec, tIdx) => (
+              <div
+                key={`tsec-${tIdx}`}
+                className={`rounded-xl p-3 space-y-1.5 ${
+                  dark ? 'bg-slate-950/60' : 'bg-white border border-emerald-100'
+                }`}
+              >
+                <p className={`text-xs font-extrabold ${dark ? 'text-emerald-300' : 'text-emerald-900'}`}>
+                  {sec.heading}
+                </p>
+                <div className="space-y-1">
+                  {sec.bullets.map((b, bi) => (
+                    <div
+                      key={bi}
+                      className={`flex items-start gap-2 text-xs leading-relaxed ${
+                        dark ? 'text-slate-200' : 'text-slate-800'
+                      }`}
+                    >
+                      <span
+                        className={`mt-1.5 h-1 w-1 shrink-0 rounded-full ${
+                          dark ? 'bg-emerald-400' : 'bg-emerald-700'
+                        }`}
+                      />
+                      <span>{b}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </details>
       )}
 
-      {/* 6. Gambar / Tabel / Diagram Pembahasan */}
+      {/* Visual Gambar / Tabel / Diagram */}
       {visualImages.length > 0 && (
         <div className="space-y-2">
-          <p className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-violet-400">
+          <p
+            className={`flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider ${
+              dark ? 'text-violet-300' : 'text-violet-800'
+            }`}
+          >
             <ImageIcon className="h-3.5 w-3.5" />
-            Diagram, Tabel & Gambar Terkait ({visualImages.length})
+            Diagram, Tabel &amp; Gambar Terkait ({visualImages.length})
           </p>
           <div className={`grid gap-2 ${visualImages.length > 1 ? 'grid-cols-2' : 'grid-cols-1'}`}>
             {visualImages.map((imgSrc, idx) => (
-              <div
+              <button
                 key={idx}
+                type="button"
                 onClick={() => onZoomImage(imgSrc)}
-                className="group relative cursor-zoom-in overflow-hidden rounded-2xl border border-slate-700/70 bg-black/30"
+                className={`group relative cursor-zoom-in overflow-hidden rounded-2xl border text-left ${
+                  dark ? 'border-slate-700/70 bg-black/30' : 'border-slate-200 bg-slate-50'
+                }`}
               >
                 <img
                   src={imgSrc}
@@ -419,18 +886,22 @@ export function PembahasanCard({
                 <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-lg bg-black/75 px-2 py-0.5 text-[10px] font-semibold text-white">
                   <ZoomIn className="h-3 w-3" /> Perbesar
                 </span>
-              </div>
+              </button>
             ))}
           </div>
         </div>
       )}
 
-      {/* 7. Video Pembahasan & Timestamp */}
+      {/* Link Video & Timestamp */}
       {q.videos && q.videos.length > 0 && (
         <div className="space-y-2 pt-1">
-          <p className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-rose-400">
+          <p
+            className={`flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider ${
+              dark ? 'text-rose-300' : 'text-rose-800'
+            }`}
+          >
             <PlayCircle className="h-3.5 w-3.5" />
-            Link Video & Timestamp Pembahasan
+            Link Video &amp; Timestamp Pembahasan
           </p>
           {q.videos.map((v, vi) => (
             <a
@@ -438,12 +909,20 @@ export function PembahasanCard({
               href={v.url}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex flex-col gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 transition hover:bg-rose-500/20 active:scale-[0.99]"
+              className={`flex flex-col gap-1.5 rounded-xl border p-3 transition active:scale-[0.99] ${
+                dark
+                  ? 'border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20'
+                  : 'border-rose-200 bg-rose-50 hover:bg-rose-100'
+              }`}
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0 flex-1">
-                  <p className={`text-xs font-bold truncate ${dark ? 'text-rose-200' : 'text-rose-800'}`}>{v.title}</p>
-                  <p className={`text-[10px] truncate ${dark ? 'text-rose-300/75' : 'text-rose-600'}`}>{v.playlist}</p>
+                  <p className={`text-xs font-bold truncate ${dark ? 'text-rose-200' : 'text-rose-900'}`}>
+                    {v.title}
+                  </p>
+                  <p className={`text-[10px] truncate ${dark ? 'text-rose-300/75' : 'text-rose-700'}`}>
+                    {v.playlist}
+                  </p>
                 </div>
                 <span className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-1 text-xs font-extrabold text-white">
                   ▶ {v.timestamp}
@@ -451,8 +930,8 @@ export function PembahasanCard({
                 </span>
               </div>
               {v.snippet && (
-                <p className={`text-[11px] italic line-clamp-2 ${dark ? 'text-slate-300/90' : 'text-slate-600'}`}>
-                  "{v.snippet}"
+                <p className={`text-[11px] italic line-clamp-2 ${dark ? 'text-slate-300/90' : 'text-slate-700'}`}>
+                  &ldquo;{v.snippet}&rdquo;
                 </p>
               )}
             </a>
@@ -460,17 +939,20 @@ export function PembahasanCard({
         </div>
       )}
 
-      <p className="text-[10px] text-slate-500">Sumber: {q.sourceFile}</p>
+      <p className={`text-[10px] ${dark ? 'text-slate-400' : 'text-slate-600'}`}>Sumber: {q.sourceFile}</p>
 
-      {/* 8. Catatan Pribadi */}
+      {/* Catatan Pribadi */}
       <div>
         {!showNoteBox ? (
           <button
+            type="button"
             onClick={() => {
               setNoteDraft(savedNote);
               setShowNoteBox(true);
             }}
-            className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-cyan-400"
+            className={`inline-flex items-center gap-1.5 text-xs font-medium ${
+              dark ? 'text-slate-400 hover:text-cyan-400' : 'text-slate-600 hover:text-cyan-700'
+            }`}
           >
             <MessageSquarePlus className="h-3.5 w-3.5" />
             {savedNote ? 'Edit Catatan Pribadi' : 'Tambah Catatan / Mnemonic Sendiri'}
@@ -488,12 +970,14 @@ export function PembahasanCard({
             />
             <div className="flex justify-end gap-2">
               <button
+                type="button"
                 onClick={() => setShowNoteBox(false)}
-                className="rounded-lg px-3 py-1 text-xs text-slate-400"
+                className={`rounded-lg px-3 py-1 text-xs ${dark ? 'text-slate-400' : 'text-slate-600'}`}
               >
                 Batal
               </button>
               <button
+                type="button"
                 onClick={() => {
                   onSaveNote(noteDraft);
                   setShowNoteBox(false);
@@ -507,19 +991,19 @@ export function PembahasanCard({
         )}
       </div>
 
-      {/* 9. Active Recall SRS Buttons (4-button interval preview, no auto-skip) */}
+      {/* Active Recall SRS Buttons (4-button interval preview, no auto-skip) */}
       {mode !== 'cbt' && (
         <div className={`border-t pt-3 ${dark ? 'border-slate-800' : 'border-slate-200'}`}>
-          <p className="mb-2 text-[11px] font-semibold text-slate-400">
+          <p className={`mb-2 text-[11px] font-semibold ${dark ? 'text-slate-400' : 'text-slate-600'}`}>
             Jadwalkan Ulang Memori (Active Recall SRS):
           </p>
           <div className="grid grid-cols-4 gap-1.5">
             {(
               [
                 { key: 'again', label: 'Lagi', days: srsPreview.again, activeCls: 'border-rose-500 bg-rose-500/25 ring-2 ring-rose-500/40', idleCls: 'border-rose-500/30 bg-rose-500/10', textDark: 'text-rose-200', textLight: 'text-rose-800' },
-                { key: 'hard', label: 'Sulit', days: srsPreview.hard, activeCls: 'border-amber-500 bg-amber-500/25 ring-2 ring-amber-500/40', idleCls: 'border-amber-500/30 bg-amber-500/10', textDark: 'text-amber-200', textLight: 'text-amber-800' },
-                { key: 'good', label: 'Bisa', days: srsPreview.good, activeCls: 'border-cyan-500 bg-cyan-500/25 ring-2 ring-cyan-500/40', idleCls: 'border-cyan-500/30 bg-cyan-500/10', textDark: 'text-cyan-200', textLight: 'text-cyan-800' },
-                { key: 'easy', label: 'Mudah', days: srsPreview.easy, activeCls: 'border-emerald-500 bg-emerald-500/25 ring-2 ring-emerald-500/40', idleCls: 'border-emerald-500/30 bg-emerald-500/10', textDark: 'text-emerald-200', textLight: 'text-emerald-800' },
+                { key: 'hard', label: 'Sulit', days: srsPreview.hard, activeCls: 'border-amber-500 bg-amber-500/25 ring-2 ring-amber-500/40', idleCls: 'border-amber-500/30 bg-amber-500/10', textDark: 'text-amber-200', textLight: 'text-amber-900' },
+                { key: 'good', label: 'Bisa', days: srsPreview.good, activeCls: 'border-cyan-500 bg-cyan-500/25 ring-2 ring-cyan-500/40', idleCls: 'border-cyan-500/30 bg-cyan-500/10', textDark: 'text-cyan-200', textLight: 'text-cyan-900' },
+                { key: 'easy', label: 'Mudah', days: srsPreview.easy, activeCls: 'border-emerald-500 bg-emerald-500/25 ring-2 ring-emerald-500/40', idleCls: 'border-emerald-500/30 bg-emerald-500/10', textDark: 'text-emerald-200', textLight: 'text-emerald-900' },
               ] as const
             ).map((btn) => (
               <button
@@ -531,7 +1015,7 @@ export function PembahasanCard({
                 } ${dark ? btn.textDark : btn.textLight}`}
               >
                 <span>{btn.label}</span>
-                <span className="text-[10px] font-semibold opacity-75">{btn.days}h</span>
+                <span className="text-[10px] font-semibold opacity-80">{btn.days}h</span>
               </button>
             ))}
           </div>

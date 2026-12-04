@@ -15,12 +15,23 @@ import {
   XCircle,
   ZoomIn,
 } from 'lucide-react';
-import { loadSpecialtyTopics } from '../lib/dataLoader';
+import { loadClassifications, loadSpecialtyMaterials, loadSpecialtyTopics } from '../lib/dataLoader';
 import { triggerHaptic } from '../lib/motivation';
 import type { SRSRating } from '../lib/srs';
-import type { QuizSessionConfig, SRSRecord, SpecialtyMeta, TopicDetail, UserProgress } from '../lib/types';
+import type {
+  ClassificationCard,
+  QuizSessionConfig,
+  SRSRecord,
+  SpecialtyMeta,
+  SpecialtyStudyMaterial,
+  StudyResourceTarget,
+  StudySubtopic,
+  TopicDetail,
+  UserProgress,
+} from '../lib/types';
 import { PembahasanCard } from './PembahasanCard';
 import { ImageZoomModal } from './ImageZoomModal';
+import { StudyResourceModal } from './StudyResourceModal';
 
 interface QuizSessionProps {
   config: QuizSessionConfig;
@@ -42,6 +53,7 @@ interface QuizSessionProps {
   ) => void;
   onToggleBookmark: (questionId: string) => void;
   onSaveNote: (questionId: string, note: string) => void;
+  onToggleStudied?: (subtopicId: string) => void;
   onEntranceAnswer?: (questionId: string, letter: string) => void;
   onCompleteEntranceTest?: (payload: {
     answers: Array<{ questionId: string; specialty: string; isCorrect: boolean }>;
@@ -60,6 +72,7 @@ export function QuizSession({
   onAdjustSrsRating,
   onToggleBookmark,
   onSaveNote,
+  onToggleStudied,
   onEntranceAnswer,
   onCompleteEntranceTest,
   registerBackHandler,
@@ -97,6 +110,9 @@ export function QuizSession({
   const [secondsLeft, setSecondsLeft] = useState(config.timeLimitSec || 0);
   const [questionStartMs, setQuestionStartMs] = useState(Date.now());
   const [topicsBySpec, setTopicsBySpec] = useState<Record<string, Record<string, TopicDetail>>>({});
+  const [classificationsMap, setClassificationsMap] = useState<Record<string, ClassificationCard>>({});
+  const [materialsBySpec, setMaterialsBySpec] = useState<Record<string, SpecialtyStudyMaterial>>({});
+  const [activeResource, setActiveResource] = useState<StudyResourceTarget | null>(null);
 
   const dark = progress.settings.darkMode;
   const specMap = useMemo(() => Object.fromEntries(specialties.map((s) => [s.id, s])), [specialties]);
@@ -108,6 +124,12 @@ export function QuizSession({
   );
 
   useEffect(() => {
+    loadClassifications().then((clsMap) => {
+      if (Object.keys(clsMap).length > 0) setClassificationsMap(clsMap);
+    });
+  }, []);
+
+  useEffect(() => {
     setOptionsUnlocked(!config.activeRecallFirst || Boolean(revealedByIdx[idx]) || cbtSubmitted);
     setShowKeywords(progress.settings.showKeywordsHint);
     setQuestionStartMs(Date.now());
@@ -116,7 +138,33 @@ export function QuizSession({
         setTopicsBySpec((prev) => ({ ...prev, [q.specialty]: map }));
       });
     }
+    if (q?.specialty && !materialsBySpec[q.specialty]) {
+      loadSpecialtyMaterials(q.specialty).then((mat) => {
+        if (mat) setMaterialsBySpec((prev) => ({ ...prev, [q.specialty]: mat }));
+      });
+    }
   }, [idx, q?.id, q?.specialty, q?.topicId, config.activeRecallFirst, cbtSubmitted]);
+
+  const subtopicsById = useMemo(() => {
+    const mat = q?.specialty ? materialsBySpec[q.specialty] : undefined;
+    const map: Record<string, StudySubtopic> = {};
+    if (!mat) return map;
+    for (const tp of mat.topics) {
+      for (const sub of tp.subtopics) {
+        map[sub.id] = sub;
+      }
+    }
+    return map;
+  }, [materialsBySpec, q?.specialty]);
+
+  const studySubtopic = q?.studySubtopicId ? subtopicsById[q.studySubtopicId] || null : null;
+  const relatedSubtopics = useMemo(
+    () =>
+      (q?.relatedSubtopicIds || [])
+        .map((id) => subtopicsById[id])
+        .filter((s): s is StudySubtopic => Boolean(s)),
+    [q?.relatedSubtopicIds, subtopicsById]
+  );
 
   const needsCbtExitConfirm =
     config.mode === 'cbt' && !cbtSubmitted && !config.isEntranceTest && answeredCount > 0;
@@ -126,6 +174,10 @@ export function QuizSession({
     registerBackHandler(() => {
       if (zoomImage) {
         setZoomImage(null);
+        return true;
+      }
+      if (activeResource) {
+        setActiveResource(null);
         return true;
       }
       if (showExitConfirm) {
@@ -143,7 +195,7 @@ export function QuizSession({
       return false;
     });
     return () => registerBackHandler(null);
-  }, [registerBackHandler, zoomImage, showExitConfirm, showNavGrid, needsCbtExitConfirm]);
+  }, [registerBackHandler, zoomImage, activeResource, showExitConfirm, showNavGrid, needsCbtExitConfirm]);
 
   useEffect(() => {
     if (config.mode !== 'cbt' || cbtSubmitted || !config.timeLimitSec) return;
@@ -670,6 +722,9 @@ export function QuizSession({
             q={q}
             chosen={chosen}
             topic={q.topicId ? topicsBySpec[q.specialty]?.[q.topicId] : null}
+            classificationsMap={classificationsMap}
+            studySubtopic={studySubtopic}
+            relatedSubtopics={relatedSubtopics}
             dark={dark}
             mode={config.mode}
             rated={ratedByIdx[idx]}
@@ -678,6 +733,7 @@ export function QuizSession({
             onRate={handleManualRating}
             onSaveNote={(note) => onSaveNote(q.id, note)}
             onZoomImage={(url) => setZoomImage(url)}
+            onOpenResource={setActiveResource}
           />
         )}
       </main>
@@ -827,6 +883,18 @@ export function QuizSession({
           onClose={() => setZoomImage(null)}
         />
       )}
+
+      {/* Study Resource Drawer/Dialog for Classifications, High-Yield Subtopics & Slide Topics */}
+      <StudyResourceModal
+        target={activeResource}
+        dark={dark}
+        classificationsMap={classificationsMap}
+        studiedSubtopics={progress.studiedSubtopics}
+        onClose={() => setActiveResource(null)}
+        onNavigateTarget={setActiveResource}
+        onToggleStudied={onToggleStudied}
+        onZoomImage={(src) => setZoomImage(src)}
+      />
     </div>
   );
 }

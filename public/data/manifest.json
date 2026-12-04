@@ -1,11 +1,11 @@
 {
-  "generatedAt": "2026-11-30",
+  "generatedAt": "2026-12-04",
   "dataVersion": "db6076a60ae3",
   "totalQuestions": 8537,
   "extra2025TotalQuestions": 1221,
   "verifiedQuestions": 7747,
   "timestampedQuestions": 8537,
-  "topicLinkedQuestions": 4351,
+  "topicLinkedQuestions": 4333,
   "totalFlashcards": 939,
   "totalTopics": 939,
   "totalVideos": 144,
@@ -22,7 +22,10 @@
       "verifiedCount": 834,
       "timestampedCount": 916,
       "flashcardCount": 69,
-      "topicCount": 69
+      "topicCount": 69,
+      "studyTopicCount": 4,
+      "studySubtopicCount": 9,
+      "classificationCount": 22
     },
     {
       "id": "kardiologi",
@@ -35,7 +38,10 @@
       "verifiedCount": 524,
       "timestampedCount": 544,
       "flashcardCount": 52,
-      "topicCount": 52
+      "topicCount": 52,
+      "studyTopicCount": 5,
+      "studySubtopicCount": 11,
+      "classificationCount": 13
     },
     {
       "id": "pulmonologi",
@@ -48,7 +54,10 @@
       "verifiedCount": 289,
       "timestampedCount": 299,
       "flashcardCount": 35,
-      "topicCount": 35
+      "topicCount": 35,
+      "studyTopicCount": 5,
+      "studySubtopicCount": 12,
+      "classificationCount": 10
     },
     {
       "id": "geh",
@@ -61,7 +70,10 @@
       "verifiedCount": 423,
       "timestampedCount": 472,
       "flashcardCount": 35,
-      "topicCount": 35
+      "topicCount": 35,
+      "studyTopicCount": 5,
+      "studySubtopicCount": 12,
+      "classificationCount": 10
     },
     {
       "id": "endokrin",
@@ -74,7 +86,10 @@
       "verifiedCount": 284,
       "timestampedCount": 322,
       "flashcardCount": 35,
-      "topicCount": 35
+      "topicCount": 35,
+      "studyTopicCount": 5,
+      "studySubtopicCount": 10,
+      "classificationCount": 10
     },
     {
       "id": "nefrologi",
@@ -87,7 +102,10 @@
       "verifiedCount": 186,
       "timestampedCount": 207,
       "flashcardCount": 35,
-      "topicCount": 35
+      "topicCount": 35,
+      "studyTopicCount": 5,
+      "studySubtopicCount": 9,
+      "classificationCount": 10
     },
     {
       "id": "hematologi",
@@ -100,7 +118,10 @@
       "verifiedCount": 437,
       "timestampedCount": 463,
       "flashcardCount": 64,
-      "topicCount": 64
+      "topicCount": 64,
+      "studyTopicCount": 4,
+      "studySubtopicCount": 9,
+      "classificationCount": 5
     },
     {
       "id": "infeksi",
@@ -113,7 +134,10 @@
       "verifiedCount": 278,
       "timestampedCount": 308,
       "flashcardCount": 35,
-      "topicCount": 35
+      "topicCount": 35,
+      "studyTopicCount": 4,
+      "studySubtopicCount": 11,
+      "classificationCount": 13
     },
     {
       "id": "neurologi",
@@ -126,7 +150,10 @@
       "verifiedCount": 452,
       "timestampedCount": 500,
       "flashcardCount": 70,
-      "topicCount": 70
+      "topicCount": 70,
+      "studyTopicCount": 4,
+      "studySubtopicCount": 10,
+      "classificationCount": 11
     },
     {
       "id": "psikiatri",
@@ -139,7 +166,10 @@
       "verifiedCount": 288,
       "timestampedCount": 336,
       "flashcardCount": 59,
-      "topicCount": 59
+      "topicCount": 59,
+      "studyTopicCount": 4,
+      "studySubtopicCount": 9,
+      "classificationCount": 6
     },
     {
       "id": "obgyn",
@@ -152,7 +182,10 @@
       "verifiedCount": 522,
       "timestampedCount": 592,
       "flashcardCount": 69,
-      "topicCount": 69
+      "topicCount": 69,
+      "studyTopicCount": 4,
+      "studySubtopicCount": 10,
+      "classificationCount": 12
     },
     {
       "id": "pediatri",
@@ -165,7 +198,10 @@
       "verifiedCount": 348,
       "timestampedCount": 371,
       "flashcardCount": 70,
-      "topicCount": 70
+      "topicCount": 70,
+      "studyTopicCount": 5,
+      "studySubtopicCount": 9,
+      "classificationCount": 25
     },
     {
       "id": "mata",
@@ -178,7 +214,10 @@
       "verifiedCount": 591,
       "timestampedCount": 646,
       "flashcardCount": 70,
-      "topicCount": 70
+      "topicCount": 70,
+      "studyTopicCount": 4,
+      "studySubtopicCount": 9,
+      "classificationCount": 7
     },
     {
       "id": "tht",
@@ -191,7 +230,10 @@
       "verifiedCount": 510,
       "timestampedCount": 563,
       "flashcardCount": 70,
-      "topicCount": 70
+      "topicCount": 70,
+      "studyTopicCount": 4,
+      "studySubtopicCount": 9,
+      "classificationCount": 8
     },
     {
       "id": "integumen",
@@ -204,7 +246,10 @@
       "verifiedCount": 603,
       "timestampedCount": 674,
       "flashcardCount": 69,
-      "topicCount": 69
+      "topicCount": 69,
+      "studyTopicCount": 4,
+      "studySubtopicCount": 9,
+      "classificationCount": 8
     },
     {
       "id": "muskuloskeletal",
@@ -217,7 +262,10 @@
       "verifiedCount": 235,
       "timestampedCount": 235,
       "flashcardCount": 35,
-      "topicCount": 35
+      "topicCount": 35,
+      "studyTopicCount": 4,
+      "studySubtopicCount": 9,
+      "classificationCount": 8
     },
     {
       "id": "ikm",
@@ -230,7 +278,10 @@
       "verifiedCount": 614,
       "timestampedCount": 711,
       "flashcardCount": 32,
-      "topicCount": 32
+      "topicCount": 32,
+      "studyTopicCount": 4,
+      "studySubtopicCount": 10,
+      "classificationCount": 8
     },
     {
       "id": "forensik",
@@ -243,7 +294,15 @@
       "verifiedCount": 329,
       "timestampedCount": 378,
       "flashcardCount": 35,
-      "topicCount": 35
+      "topicCount": 35,
+      "studyTopicCount": 4,
+      "studySubtopicCount": 9,
+      "classificationCount": 6
     }
-  ]
+  ],
+  "studyLinkedQuestions": 4394,
+  "enrichedReasoningQuestions": 3592,
+  "totalClassifications": 116,
+  "totalStudyTopics": 78,
+  "totalStudySubtopics": 176
 }

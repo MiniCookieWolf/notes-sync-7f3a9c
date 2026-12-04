@@ -1,4 +1,15 @@
-import type { Flashcard, IdMapData, ManifestData, Question, TopicDetail, VideosIndexData } from './types';
+import type {
+  ClassificationCard,
+  Flashcard,
+  IdMapData,
+  ManifestData,
+  MaterialsIndexData,
+  Question,
+  SpecialtyStudyMaterial,
+  StudySubtopic,
+  TopicDetail,
+  VideosIndexData,
+} from './types';
 import { APP_VERSION } from './updater';
 
 const BASE = import.meta.env.BASE_URL;
@@ -7,10 +18,13 @@ const DATA_Q = `?v=${encodeURIComponent(APP_VERSION)}`;
 let manifestCache: ManifestData | null = null;
 let idMapCache: IdMapData | null = null;
 let videosCache: VideosIndexData | null = null;
+let classificationsCache: Record<string, ClassificationCard> | null = null;
+let materialsIndexCache: MaterialsIndexData | null = null;
 const questionsCache = new Map<string, Question[]>();
 const questions2025Cache = new Map<string, Question[]>();
 const flashcardsCache = new Map<string, Flashcard[]>();
 const topicsCache = new Map<string, Record<string, TopicDetail>>();
+const materialsCache = new Map<string, SpecialtyStudyMaterial>();
 
 async function fetchJSON<T>(url: string): Promise<T> {
   const res = await fetch(url);
@@ -38,6 +52,60 @@ export async function loadVideosIndex(): Promise<VideosIndexData> {
   if (videosCache) return videosCache;
   videosCache = await fetchJSON<VideosIndexData>(`${BASE}data/videos_index.json${DATA_Q}`);
   return videosCache;
+}
+
+export async function loadClassifications(): Promise<Record<string, ClassificationCard>> {
+  if (classificationsCache) return classificationsCache;
+  try {
+    classificationsCache = await fetchJSON<Record<string, ClassificationCard>>(
+      `${BASE}data/classifications.json${DATA_Q}`
+    );
+    return classificationsCache;
+  } catch {
+    return {};
+  }
+}
+
+export async function loadMaterialsIndex(): Promise<MaterialsIndexData | null> {
+  if (materialsIndexCache) return materialsIndexCache;
+  try {
+    materialsIndexCache = await fetchJSON<MaterialsIndexData>(
+      `${BASE}data/materials_index.json${DATA_Q}`
+    );
+    return materialsIndexCache;
+  } catch {
+    return null;
+  }
+}
+
+export async function loadSpecialtyMaterials(specialty: string): Promise<SpecialtyStudyMaterial | null> {
+  const existing = materialsCache.get(specialty);
+  if (existing) return existing;
+  try {
+    const data = await fetchJSON<SpecialtyStudyMaterial>(
+      `${BASE}data/materials/${specialty}.json${DATA_Q}`
+    );
+    materialsCache.set(specialty, data);
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+export async function findStudySubtopic(
+  specialty: string,
+  subtopicId: string
+): Promise<StudySubtopic | null> {
+  if (!subtopicId) return null;
+  const specTarget = subtopicId.includes(':') ? subtopicId.split(':')[0] : specialty;
+  const mat = await loadSpecialtyMaterials(specTarget);
+  if (!mat) return null;
+  for (const tp of mat.topics) {
+    for (const sub of tp.subtopics) {
+      if (sub.id === subtopicId) return sub;
+    }
+  }
+  return null;
 }
 
 export async function loadSpecialtyQuestions2025(specialty: string): Promise<Question[]> {
@@ -109,12 +177,16 @@ export async function prefetchAllOfflineData(
 ): Promise<{ questions: number; flashcards: number; images: number }> {
   const manifest = await loadManifest();
   const specs = manifest.specialties.map((s) => s.id);
-  const totalSteps = specs.length * 2 + 1;
+  const totalSteps = specs.length * 2 + 2;
   let done = 0;
 
   await loadVideosIndex();
   done += 1;
   onProgress?.(done, totalSteps, 'Indeks Video & Timestamp');
+
+  await Promise.all([loadClassifications(), loadMaterialsIndex()]);
+  done += 1;
+  onProgress?.(done, totalSteps, 'Klasifikasi & Indeks Materi');
 
   let qCount = 0;
   let fcCount = 0;
@@ -132,9 +204,23 @@ export async function prefetchAllOfflineData(
     done += 1;
     onProgress?.(done, totalSteps, `Bank soal ${s}`);
 
-    const fcs = await loadSpecialtyFlashcards(s);
+    const [fcs, mat] = await Promise.all([
+      loadSpecialtyFlashcards(s),
+      loadSpecialtyMaterials(s),
+      loadSpecialtyTopics(s),
+    ]);
     fcCount += fcs.length;
-    await loadSpecialtyTopics(s);
+    if (mat) {
+      for (const tp of mat.topics) {
+        for (const sub of tp.subtopics) {
+          for (const sl of sub.slideNotes) {
+            for (const si of sl.slideImages || []) {
+              imgUrls.add(`${BASE}${si.replace(/^\/+/, '')}`);
+            }
+          }
+        }
+      }
+    }
     done += 1;
     onProgress?.(done, totalSteps, `Flashcards & materi ${s}`);
   }

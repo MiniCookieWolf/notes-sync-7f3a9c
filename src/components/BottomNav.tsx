@@ -13,7 +13,7 @@ const ITEMS: Array<{ id: TabId; label: string; icon: typeof Home }> = [
   { id: 'home', label: 'Beranda', icon: Home },
   { id: 'quiz', label: 'Bank Soal', icon: Layers },
   { id: 'planner', label: 'Jadwal', icon: CalendarClock },
-  { id: 'library', label: 'Video & Card', icon: BookOpen },
+  { id: 'library', label: 'Materi', icon: BookOpen },
   { id: 'stats', label: 'Statistik', icon: BarChart3 },
 ];
 

@@ -1,5 +1,12 @@
 # Riwayat Update — UKMPPD Active Mastery
 
+## v1.10.0 (2026-12-04) — Materi High-Yield 18 Stase & Alur Pikir Pembahasan
+- **Fitur:** Menambahkan modul **Materi** komprehensif mencakup **78 topik (60 topik inti + catatan slide pelengkap) & 176 subtopik** di seluruh **18 stase UKMPPD** (Ringkasan Inti, Petunjuk Kunci, Patofisiologi, Penunjang, Tatalaksana, Jebakan Soal, Catatan Slide Mediko + Diagram Zoom, & Timestamp Video Kuliah) beserta pelacak status **Sudah Dipelajari** dan peluncur **"Latih Soal Subtopik"** 1 ketuk.
+- **Fitur:** Mengupgrade **Pembahasan Soal (`PembahasanCard`)** menjadi **Alur Pikir Klinis 4 Langkah** (*1. Bedah Kasus & Petunjuk Kunci → 2. Konsep & Klasifikasi → 3. Kenapa Jawabannya Kunci? → 4. Eliminasi Pengecoh & Jebakan*) untuk mengajarkan cara berpikir mengerjakan soal langkah demi langkah.
+- **Fitur:** Menambahkan **Sumber Belajar Terkait yang Dapat Diklik** langsung di dalam kuis melalui dialog referensi (`StudyResourceModal`) tanpa mengganggu progres soal maupun ujian CBT.
+- **Data:** Memperluas kartu klasifikasi terkurasi menjadi **116 kartu** (≥5 kartu di tiap 18 stase), membangkitkan `classifications.json`, `materials_index.json`, serta `materials/<stase>.json`, dan mengisi **3.592** rasional jawaban ilmiah berbasis klasifikasi/subtopik/peer/kuliah.
+- **Fix:** Pembaruan cache offline PWA (limit 180 entri data), angka playlist & video dinamis, tab WAI-ARIA, serta kontras mode terang WCAG yang tajam di halaman Materi, Video & Flashcard.
+
 ## v1.9.0 (2026-11-30) — Integritas Data, Perbaikan SRS & Riwayat Update
 - **Fix:** ID soal dan flashcard sekarang permanen berbasis isi (`Q-...`, `F-...`) dengan migrasi otomatis riwayat belajar, bookmark, catatan, dan Entrance Test dari versi lama (`id_map.json`).
 - **Fix:** Memperbaiki bug penjadwalan SRS yang terhitung dua kali saat menekan tombol rating; diganti menjadi 4 tombol (**Lagi / Sulit / Bisa / Mudah**) lengkap dengan preview interval hari dan tanpa lompat soal otomatis.
