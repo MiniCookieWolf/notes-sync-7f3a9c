@@ -3,8 +3,13 @@ import type { AppSettings, FeedbackCategory, QuestionFeedbackRecord } from './ty
 export const FEEDBACK_SHEET_ID = '1IHNZHED_4geziQcpeaAK55_z-TOJDfjj-K2m1WNjzH8';
 export const FEEDBACK_SHEET_URL = `https://docs.google.com/spreadsheets/d/${FEEDBACK_SHEET_ID}/edit`;
 
-// Optional build-time default Apps Script Web App URL (https://script.google.com/macros/s/.../exec)
-export const DEFAULT_FEEDBACK_WEBHOOK_URL = (import.meta.env.VITE_FEEDBACK_WEBHOOK_URL || '').trim();
+// Default public Web App Apps Script endpoint for Feedback Soal Aplikasi UKNPDPD
+const BUILTIN_FEEDBACK_WEBHOOK_URL =
+  'https://script.google.com/macros/s/AKfycbxoCLUA-DL4vrsfJHsBpEpzL7OSSdAeEB3X7dDQSJKA3C4DuzsnTT9Agh3c-ClibBgGfQ/exec';
+
+export const DEFAULT_FEEDBACK_WEBHOOK_URL = (
+  import.meta.env.VITE_FEEDBACK_WEBHOOK_URL || BUILTIN_FEEDBACK_WEBHOOK_URL
+).trim();
 
 export interface FeedbackCategoryMeta {
   id: FeedbackCategory;

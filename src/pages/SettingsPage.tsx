@@ -38,6 +38,7 @@ import {
 import { CHANGELOG, type ChangeType } from '../lib/changelog';
 import { prefetchAllOfflineData } from '../lib/dataLoader';
 import {
+  DEFAULT_FEEDBACK_WEBHOOK_URL,
   FEEDBACK_SHEET_URL,
   GOOGLE_APPS_SCRIPT_TEMPLATE,
   formatFeedbackTSV,
@@ -418,7 +419,12 @@ export function SettingsPage({
               ? `URL disimpan (${check.warning})`
               : 'URL Web App Google Apps Script berhasil disimpan!',
           }
-        : { ok: true, msg: 'URL khusus dihapus (menggunakan antrean lokal).' }
+        : {
+            ok: true,
+            msg: DEFAULT_FEEDBACK_WEBHOOK_URL
+              ? 'URL khusus dihapus — kembali menggunakan endpoint Google Sheets bawaan.'
+              : 'URL khusus dihapus (menggunakan antrean lokal).',
+          }
     );
   };
 
@@ -905,7 +911,11 @@ export function SettingsPage({
               setWebhookStatus(null);
             }}
             onBlur={() => setWebhookTouched(true)}
-            placeholder="https://script.google.com/macros/s/.../exec"
+            placeholder={
+              DEFAULT_FEEDBACK_WEBHOOK_URL
+                ? 'Endpoint bawaan aktif (kosongkan atau isi URL baru untuk mengganti)'
+                : 'https://script.google.com/macros/s/.../exec'
+            }
             className={`min-h-[44px] w-full rounded-xl border px-3 py-2 text-base font-mono focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 ${
               dark
                 ? 'border-slate-700 bg-slate-950 text-slate-100 placeholder:text-slate-500'
