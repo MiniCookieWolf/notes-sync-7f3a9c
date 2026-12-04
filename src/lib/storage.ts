@@ -69,6 +69,7 @@ export function defaultProgress(): UserProgress {
     bookmarks: [],
     notes: {},
     studiedSubtopics: {},
+    feedbackQueue: [],
     dailyLogs: {},
     planConfig: defaultPlanConfig(),
     scheduleOffsetDays: 0,
@@ -81,6 +82,7 @@ export function defaultProgress(): UserProgress {
       autoCheckUpdates: true,
       includeExtra2025: false,
       userName: 'Dokter Pejuang',
+      feedbackWebhookUrl: '',
     },
   };
 }
@@ -104,6 +106,7 @@ export function loadProgress(): UserProgress {
       bookmarks: parsed.bookmarks || [],
       notes: parsed.notes || {},
       studiedSubtopics: parsed.studiedSubtopics || {},
+      feedbackQueue: Array.isArray(parsed.feedbackQueue) ? parsed.feedbackQueue : [],
       dailyLogs: parsed.dailyLogs || {},
       entranceTest: parsed.entranceTest,
     };
@@ -146,7 +149,7 @@ export function buildBackupFilename(progress: UserProgress): string {
 export function exportProgressJSON(progress: UserProgress): string {
   return JSON.stringify(
     {
-      version: '1.10.0',
+      version: '1.11.0',
       exportedAt: new Date().toISOString(),
       userName: progress.settings.userName || 'Dokter Pejuang',
       data: progress,
@@ -191,6 +194,7 @@ export function parseBackupJSON(raw: string): {
       bookmarks: candidate.bookmarks || [],
       notes: candidate.notes || {},
       studiedSubtopics: candidate.studiedSubtopics || {},
+      feedbackQueue: Array.isArray(candidate.feedbackQueue) ? candidate.feedbackQueue : [],
       dailyLogs: candidate.dailyLogs || {},
       entranceTest: candidate.entranceTest,
     };

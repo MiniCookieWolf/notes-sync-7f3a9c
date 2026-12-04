@@ -100,6 +100,11 @@ export function migrateProgress(progress: UserProgress, idMap: IdMapData): UserP
     };
   }
 
+  const nextFeedbackQueue = (progress.feedbackQueue || []).map((fb) => {
+    const mappedQ = resolveAlias(fb.questionId, qAlias);
+    return mappedQ === fb.questionId ? fb : { ...fb, questionId: mappedQ };
+  });
+
   return {
     ...progress,
     idMapVersion: idMap.version,
@@ -107,6 +112,7 @@ export function migrateProgress(progress: UserProgress, idMap: IdMapData): UserP
     flashcardSrs: fcRes.next,
     bookmarks: nextBookmarks,
     notes: nextNotes,
+    feedbackQueue: nextFeedbackQueue,
     entranceTest: nextEntrance,
   };
 }

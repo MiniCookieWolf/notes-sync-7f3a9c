@@ -20,6 +20,7 @@ import { triggerHaptic } from '../lib/motivation';
 import type { SRSRating } from '../lib/srs';
 import type {
   ClassificationCard,
+  QuestionFeedbackRecord,
   QuizSessionConfig,
   SRSRecord,
   SpecialtyMeta,
@@ -29,6 +30,7 @@ import type {
   TopicDetail,
   UserProgress,
 } from '../lib/types';
+import { FeedbackModal } from './FeedbackModal';
 import { PembahasanCard } from './PembahasanCard';
 import { ImageZoomModal } from './ImageZoomModal';
 import { StudyResourceModal } from './StudyResourceModal';
@@ -54,6 +56,8 @@ interface QuizSessionProps {
   onToggleBookmark: (questionId: string) => void;
   onSaveNote: (questionId: string, note: string) => void;
   onToggleStudied?: (subtopicId: string) => void;
+  onSubmitFeedback?: (record: QuestionFeedbackRecord) => Promise<QuestionFeedbackRecord>;
+  feedbackWebhookConfigured?: boolean;
   onEntranceAnswer?: (questionId: string, letter: string) => void;
   onCompleteEntranceTest?: (payload: {
     answers: Array<{ questionId: string; specialty: string; isCorrect: boolean }>;
@@ -73,6 +77,8 @@ export function QuizSession({
   onToggleBookmark,
   onSaveNote,
   onToggleStudied,
+  onSubmitFeedback,
+  feedbackWebhookConfigured = false,
   onEntranceAnswer,
   onCompleteEntranceTest,
   registerBackHandler,
@@ -113,11 +119,16 @@ export function QuizSession({
   const [classificationsMap, setClassificationsMap] = useState<Record<string, ClassificationCard>>({});
   const [materialsBySpec, setMaterialsBySpec] = useState<Record<string, SpecialtyStudyMaterial>>({});
   const [activeResource, setActiveResource] = useState<StudyResourceTarget | null>(null);
+  const [feedbackModalOpen, setFeedbackModalOpen] = useState(false);
 
   const dark = progress.settings.darkMode;
   const specMap = useMemo(() => Object.fromEntries(specialties.map((s) => [s.id, s])), [specialties]);
   const questions = config.questions;
   const q = questions[idx];
+  const questionFeedbacks = useMemo(
+    () => (q ? (progress.feedbackQueue || []).filter((fb) => fb.questionId === q.id) : []),
+    [progress.feedbackQueue, q]
+  );
   const answeredCount = useMemo(
     () => questions.reduce((acc, _item, i) => acc + (selectedByIdx[i] ? 1 : 0), 0),
     [questions, selectedByIdx]
@@ -130,6 +141,7 @@ export function QuizSession({
   }, []);
 
   useEffect(() => {
+    setFeedbackModalOpen(false);
     setOptionsUnlocked(!config.activeRecallFirst || Boolean(revealedByIdx[idx]) || cbtSubmitted);
     setShowKeywords(progress.settings.showKeywordsHint);
     setQuestionStartMs(Date.now());
@@ -176,6 +188,10 @@ export function QuizSession({
         setZoomImage(null);
         return true;
       }
+      if (feedbackModalOpen) {
+        setFeedbackModalOpen(false);
+        return true;
+      }
       if (activeResource) {
         setActiveResource(null);
         return true;
@@ -195,7 +211,7 @@ export function QuizSession({
       return false;
     });
     return () => registerBackHandler(null);
-  }, [registerBackHandler, zoomImage, activeResource, showExitConfirm, showNavGrid, needsCbtExitConfirm]);
+  }, [registerBackHandler, zoomImage, feedbackModalOpen, activeResource, showExitConfirm, showNavGrid, needsCbtExitConfirm]);
 
   useEffect(() => {
     if (config.mode !== 'cbt' || cbtSubmitted || !config.timeLimitSec) return;
@@ -730,10 +746,12 @@ export function QuizSession({
             rated={ratedByIdx[idx]}
             srsSnapshot={snapshotByIdx[idx]}
             savedNote={progress.notes[q.id] || ''}
+            questionFeedbacks={questionFeedbacks}
             onRate={handleManualRating}
             onSaveNote={(note) => onSaveNote(q.id, note)}
             onZoomImage={(url) => setZoomImage(url)}
             onOpenResource={setActiveResource}
+            onOpenFeedback={onSubmitFeedback ? () => setFeedbackModalOpen(true) : undefined}
           />
         )}
       </main>
@@ -895,6 +913,21 @@ export function QuizSession({
         onToggleStudied={onToggleStudied}
         onZoomImage={(src) => setZoomImage(src)}
       />
+
+      {/* Feedback Pembahasan Soal Modal */}
+      {onSubmitFeedback && (
+        <FeedbackModal
+          open={feedbackModalOpen}
+          question={q}
+          specialtyName={specMeta?.name}
+          userName={progress.settings.userName}
+          dark={dark}
+          existingFeedbacks={questionFeedbacks}
+          webhookConfigured={feedbackWebhookConfigured}
+          onClose={() => setFeedbackModalOpen(false)}
+          onSubmitFeedback={onSubmitFeedback}
+        />
+      )}
     </div>
   );
 }

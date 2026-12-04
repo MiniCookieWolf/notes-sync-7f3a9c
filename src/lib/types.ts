@@ -219,6 +219,7 @@ export interface AppSettings {
   autoCheckUpdates: boolean;
   includeExtra2025: boolean;
   userName: string;
+  feedbackWebhookUrl?: string;
 }
 
 export interface EntranceTestState {
@@ -241,6 +242,7 @@ export interface UserProgress {
   bookmarks: string[];
   notes: Record<string, string>;
   studiedSubtopics?: Record<string, string>;
+  feedbackQueue?: QuestionFeedbackRecord[];
   dailyLogs: Record<string, DailyLog>;
   planConfig: StudyPlanConfig;
   scheduleOffsetDays: number;
@@ -369,3 +371,30 @@ export type StudyResourceTarget =
   | { kind: 'classification'; card: ClassificationCard; highlightAnswer?: string; relatedSubtopics?: StudySubtopic[] }
   | { kind: 'subtopic'; subtopic: StudySubtopic; classifications?: ClassificationCard[] }
   | { kind: 'topic'; topic: TopicDetail; specialty?: string };
+
+export type FeedbackCategory =
+  | 'kunci_salah'
+  | 'pembahasan_kurang'
+  | 'materi_tidak_cocok'
+  | 'soal_media'
+  | 'lainnya';
+
+export type FeedbackSyncStatus = 'pending' | 'sent' | 'failed';
+
+export interface QuestionFeedbackRecord {
+  id: string;
+  waktu: string;
+  createdAt: string;
+  questionId: string;
+  specialty: string;
+  sourceFile: string;
+  currentAnswer: string;
+  category: FeedbackCategory;
+  suggestedAnswer?: string;
+  message: string;
+  formattedFeedback: string;
+  status: FeedbackSyncStatus;
+  syncedAt?: string;
+  sheetRow?: number;
+  lastError?: string;
+}

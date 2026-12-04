@@ -6,6 +6,11 @@ import { BottomNav, type TabId } from './components/BottomNav';
 import { ImageZoomModal } from './components/ImageZoomModal';
 import { QuizSession } from './components/QuizSession';
 import { loadAllQuestions, loadIdMap, loadManifest, loadSpecialtyQuestions } from './lib/dataLoader';
+import {
+  resolveFeedbackWebhookUrl,
+  sendFeedbackToSheet,
+  validateFeedbackWebhookUrl,
+} from './lib/feedback';
 import { migrateProgress } from './lib/migrate';
 import { ENTRANCE_QUESTIONS_PER_SPECIALTY } from './lib/motivation';
 import {
@@ -33,6 +38,7 @@ import type {
   Flashcard,
   IdMapData,
   ManifestData,
+  QuestionFeedbackRecord,
   QuizSessionConfig,
   SRSRecord,
   StudyPlanConfig,
@@ -76,6 +82,9 @@ export default function App() {
   const tabHistoryRef = useRef(tabHistory);
   const activeTabRef = useRef(activeTab);
   const zoomImageUrlRef = useRef(zoomImageUrl);
+  const progressRef = useRef(progress);
+  const syncingFeedbackRef = useRef(false);
+  const lastAutoSyncKeyRef = useRef('');
 
   useEffect(() => {
     sessionRef.current = session;
@@ -83,7 +92,8 @@ export default function App() {
     tabHistoryRef.current = tabHistory;
     activeTabRef.current = activeTab;
     zoomImageUrlRef.current = zoomImageUrl;
-  }, [session, showSettings, tabHistory, activeTab, zoomImageUrl]);
+    progressRef.current = progress;
+  }, [session, showSettings, tabHistory, activeTab, zoomImageUrl, progress]);
 
   useEffect(() => subscribePwaState(setPwaState), []);
 
@@ -373,6 +383,161 @@ export default function App() {
       };
     });
   };
+
+  const resolvedFeedbackWebhookUrl = resolveFeedbackWebhookUrl(progress.settings);
+  const webhookCheck = validateFeedbackWebhookUrl(resolvedFeedbackWebhookUrl);
+  const validFeedbackWebhookUrl =
+    webhookCheck.valid && webhookCheck.normalized ? webhookCheck.normalized : '';
+  const hasUnsyncedFeedback = (progress.feedbackQueue || []).some((fb) => fb.status !== 'sent');
+
+  const handleSubmitFeedback = useCallback(
+    async (record: QuestionFeedbackRecord): Promise<QuestionFeedbackRecord> => {
+      setProgress((prev) => ({
+        ...prev,
+        feedbackQueue: [record, ...(prev.feedbackQueue || [])],
+      }));
+
+      const currentUrl = resolveFeedbackWebhookUrl(progressRef.current.settings);
+      const check = validateFeedbackWebhookUrl(currentUrl);
+
+      if (!check.valid || !check.normalized) {
+        const queued: QuestionFeedbackRecord = {
+          ...record,
+          status: 'pending',
+          lastError: check.error || 'URL Web App Google Apps Script belum dipasang di Pengaturan.',
+        };
+        setProgress((prev) => ({
+          ...prev,
+          feedbackQueue: (prev.feedbackQueue || []).map((item) =>
+            item.id === queued.id ? queued : item
+          ),
+        }));
+        return queued;
+      }
+
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        const offlineRec: QuestionFeedbackRecord = {
+          ...record,
+          status: 'pending',
+          lastError: 'Perangkat sedang offline — akan otomatis terkirim saat online.',
+        };
+        setProgress((prev) => ({
+          ...prev,
+          feedbackQueue: (prev.feedbackQueue || []).map((item) =>
+            item.id === offlineRec.id ? offlineRec : item
+          ),
+        }));
+        return offlineRec;
+      }
+
+      const res = await sendFeedbackToSheet(record, check.normalized);
+      const updated: QuestionFeedbackRecord = res.ok
+        ? {
+            ...record,
+            status: 'sent',
+            syncedAt: new Date().toISOString(),
+            sheetRow: res.row,
+            lastError: undefined,
+          }
+        : {
+            ...record,
+            status: 'failed',
+            lastError: res.error || 'Gagal menghubungi Google Sheets.',
+          };
+
+      setProgress((prev) => ({
+        ...prev,
+        feedbackQueue: (prev.feedbackQueue || []).map((item) =>
+          item.id === updated.id ? updated : item
+        ),
+      }));
+      return updated;
+    },
+    []
+  );
+
+  const handleSyncPendingFeedbacks = useCallback(async (): Promise<{
+    attempted: number;
+    sent: number;
+    failed: number;
+  }> => {
+    if (syncingFeedbackRef.current) {
+      return { attempted: 0, sent: 0, failed: 0 };
+    }
+    const currentUrl = resolveFeedbackWebhookUrl(progressRef.current.settings);
+    const check = validateFeedbackWebhookUrl(currentUrl);
+    if (!check.valid || !check.normalized) {
+      return { attempted: 0, sent: 0, failed: 0 };
+    }
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      return { attempted: 0, sent: 0, failed: 0 };
+    }
+
+    const pendingItems = (progressRef.current.feedbackQueue || []).filter(
+      (fb) => fb.status !== 'sent'
+    );
+    if (pendingItems.length === 0) {
+      return { attempted: 0, sent: 0, failed: 0 };
+    }
+
+    syncingFeedbackRef.current = true;
+    let sent = 0;
+    let failed = 0;
+
+    try {
+      for (const item of pendingItems) {
+        const res = await sendFeedbackToSheet(item, check.normalized);
+        const nextItem: QuestionFeedbackRecord = res.ok
+          ? {
+              ...item,
+              status: 'sent',
+              syncedAt: new Date().toISOString(),
+              sheetRow: res.row,
+              lastError: undefined,
+            }
+          : {
+              ...item,
+              status: 'failed',
+              lastError: res.error || 'Gagal mengirim ke Google Sheets.',
+            };
+
+        if (res.ok) sent += 1;
+        else failed += 1;
+
+        setProgress((prev) => ({
+          ...prev,
+          feedbackQueue: (prev.feedbackQueue || []).map((cur) =>
+            cur.id === nextItem.id ? nextItem : cur
+          ),
+        }));
+      }
+      return { attempted: pendingItems.length, sent, failed };
+    } finally {
+      syncingFeedbackRef.current = false;
+    }
+  }, []);
+
+  const handleDeleteFeedback = useCallback((id: string) => {
+    setProgress((prev) => ({
+      ...prev,
+      feedbackQueue: (prev.feedbackQueue || []).filter((fb) => fb.id !== id),
+    }));
+  }, []);
+
+  const handleClearSentFeedbacks = useCallback(() => {
+    setProgress((prev) => ({
+      ...prev,
+      feedbackQueue: (prev.feedbackQueue || []).filter((fb) => fb.status !== 'sent'),
+    }));
+  }, []);
+
+  useEffect(() => {
+    if (!unlocked || !isOnline || !validFeedbackWebhookUrl || !hasUnsyncedFeedback) return;
+    const syncKey = `${unlocked}:${isOnline}:${validFeedbackWebhookUrl}`;
+    if (lastAutoSyncKeyRef.current === syncKey) return;
+    lastAutoSyncKeyRef.current = syncKey;
+    void handleSyncPendingFeedbacks();
+  }, [unlocked, isOnline, validFeedbackWebhookUrl, hasUnsyncedFeedback, handleSyncPendingFeedbacks]);
 
   const launchRandomQuiz = async (opts: {
     count: number;
@@ -842,6 +1007,8 @@ export default function App() {
           }))
         }
         onToggleStudied={toggleStudiedSubtopic}
+        onSubmitFeedback={handleSubmitFeedback}
+        feedbackWebhookConfigured={Boolean(validFeedbackWebhookUrl)}
         onEntranceAnswer={handleEntranceAnswer}
         onCompleteEntranceTest={handleCompleteEntranceTest}
         registerBackHandler={registerModalBackHandler}
@@ -1030,6 +1197,9 @@ export default function App() {
               setShowSettings(false);
               setUnlocked(false);
             }}
+            onSyncFeedbackQueue={handleSyncPendingFeedbacks}
+            onDeleteFeedback={handleDeleteFeedback}
+            onClearSentFeedbacks={handleClearSentFeedbacks}
             registerBackHandler={registerModalBackHandler}
             onBack={() => setShowSettings(false)}
           />

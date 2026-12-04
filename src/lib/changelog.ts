@@ -14,6 +14,25 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.11.0',
+    date: '2026-12-04',
+    title: 'Feedback Pembahasan Soal Otomatis ke Google Sheets',
+    changes: [
+      {
+        type: 'fitur',
+        text: 'Menambahkan tombol "Beri Feedback Pembahasan" di kartu pembahasan setiap soal dengan modal aksesibel <dialog> untuk melaporkan kunci salah/meragukan, pembahasan kurang jelas, salah taut materi/klasifikasi, typo, atau masalah gambar.',
+      },
+      {
+        type: 'fitur',
+        text: 'Menambahkan pengiriman otomatis ke Google Sheets ("Feedback Soal Aplikasi UKNPDPD") lewat Google Apps Script Web App beserta antrean offline lokal dan auto-sync saat online.',
+      },
+      {
+        type: 'fitur',
+        text: 'Menambahkan panel pengelolaan Feedback Pembahasan Soal di Pengaturan lengkap dengan validator URL, Tes Koneksi, panduan setup 1 menit + tombol Salin Apps Script, kirim ulang antrean, serta ekspor TSV/JSON.',
+      },
+    ],
+  },
+  {
     version: '1.10.0',
     date: '2026-12-04',
     title: 'Materi High-Yield 18 Stase & Alur Pikir Pembahasan',

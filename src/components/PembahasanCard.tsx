@@ -10,6 +10,7 @@ import {
   Layers,
   Lightbulb,
   MessageSquarePlus,
+  MessageSquareWarning,
   PlayCircle,
   Sparkles,
   Target,
@@ -21,6 +22,7 @@ import { previewSRSIntervals, type SRSRating } from '../lib/srs';
 import type {
   ClassificationCard,
   Question,
+  QuestionFeedbackRecord,
   SRSRecord,
   StudyResourceTarget,
   StudySubtopic,
@@ -39,10 +41,12 @@ interface PembahasanCardProps {
   rated?: SRSRating;
   srsSnapshot?: SRSRecord;
   savedNote: string;
+  questionFeedbacks?: QuestionFeedbackRecord[];
   onRate: (rating: SRSRating) => void;
   onSaveNote: (note: string) => void;
   onZoomImage: (url: string) => void;
   onOpenResource?: (target: StudyResourceTarget) => void;
+  onOpenFeedback?: () => void;
 }
 
 const LEAD_PHRASES = [
@@ -167,10 +171,12 @@ export function PembahasanCard({
   rated,
   srsSnapshot,
   savedNote,
+  questionFeedbacks = [],
   onRate,
   onSaveNote,
   onZoomImage,
   onOpenResource,
+  onOpenFeedback,
 }: PembahasanCardProps) {
   const [showNoteBox, setShowNoteBox] = useState(false);
   const [noteDraft, setNoteDraft] = useState(savedNote);
@@ -939,25 +945,65 @@ export function PembahasanCard({
         </div>
       )}
 
-      <p className={`text-[10px] ${dark ? 'text-slate-400' : 'text-slate-600'}`}>Sumber: {q.sourceFile}</p>
+      <p className={`text-[10px] font-mono ${dark ? 'text-slate-400' : 'text-slate-600'}`}>
+        Kode: {q.id} • Sumber: {q.sourceFile}
+      </p>
 
-      {/* Catatan Pribadi */}
-      <div>
-        {!showNoteBox ? (
-          <button
-            type="button"
-            onClick={() => {
-              setNoteDraft(savedNote);
-              setShowNoteBox(true);
-            }}
-            className={`inline-flex items-center gap-1.5 text-xs font-medium ${
-              dark ? 'text-slate-400 hover:text-cyan-400' : 'text-slate-600 hover:text-cyan-700'
-            }`}
-          >
-            <MessageSquarePlus className="h-3.5 w-3.5" />
-            {savedNote ? 'Edit Catatan Pribadi' : 'Tambah Catatan / Mnemonic Sendiri'}
-          </button>
-        ) : (
+      {/* Catatan Pribadi & Feedback Pembahasan */}
+      <div className="space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {!showNoteBox ? (
+            <button
+              type="button"
+              onClick={() => {
+                setNoteDraft(savedNote);
+                setShowNoteBox(true);
+              }}
+              className={`inline-flex min-h-[36px] items-center gap-1.5 text-xs font-medium ${
+                dark ? 'text-slate-400 hover:text-cyan-400' : 'text-slate-600 hover:text-cyan-700'
+              }`}
+            >
+              <MessageSquarePlus className="h-3.5 w-3.5" />
+              {savedNote ? 'Edit Catatan Pribadi' : 'Tambah Catatan / Mnemonic Sendiri'}
+            </button>
+          ) : (
+            <span />
+          )}
+
+          {onOpenFeedback && (
+            <button
+              type="button"
+              onClick={onOpenFeedback}
+              className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors ${
+                dark
+                  ? 'border-amber-500/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+                  : 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+              }`}
+            >
+              <MessageSquareWarning className="h-3.5 w-3.5 shrink-0" />
+              <span>Beri Feedback Pembahasan</span>
+              {questionFeedbacks.length > 0 && (
+                <span
+                  className={`rounded-md px-1.5 py-0.5 text-[10px] font-extrabold ${
+                    questionFeedbacks.every((fb) => fb.status === 'sent')
+                      ? dark
+                        ? 'bg-emerald-500/25 text-emerald-200'
+                        : 'bg-emerald-200 text-emerald-900'
+                      : dark
+                        ? 'bg-amber-500/30 text-amber-100'
+                        : 'bg-amber-200 text-amber-950'
+                  }`}
+                >
+                  {questionFeedbacks.every((fb) => fb.status === 'sent')
+                    ? 'Terkirim ✓'
+                    : `${questionFeedbacks.length} Antrean`}
+                </span>
+              )}
+            </button>
+          )}
+        </div>
+
+        {showNoteBox && (
           <div className="space-y-2 pt-1">
             <textarea
               value={noteDraft}

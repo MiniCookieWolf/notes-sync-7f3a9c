@@ -1,5 +1,10 @@
 # Riwayat Update — UKMPPD Active Mastery
 
+## v1.11.0 (2026-12-04) — Feedback Pembahasan Soal Otomatis ke Google Sheets
+- **Fitur:** Menambahkan tombol **"Beri Feedback Pembahasan"** dan kode soal (`Kode: Q-...`) pada kartu pembahasan (`PembahasanCard`) untuk melaporkan kunci jawaban keliru, pembahasan kurang lengkap/ilmiah, salah taut klasifikasi/materi, atau masalah teks/gambar soal.
+- **Fitur:** Dialog form aksesibel (`FeedbackModal` berbasis native `<dialog>`) lengkap dengan pilihan jenis masalah, saran kunci alternatif, validasi pasca-interaksi, serta antrean offline lokal yang otomatis tersinkron ke Google Sheets **Feedback Soal Aplikasi UKNPDPD** via Google Apps Script Web App.
+- **Fitur:** Panel **Feedback Pembahasan Soal (Google Sheets)** di halaman **Pengaturan** lengkap dengan validator URL `/exec`, tombol **Tes Koneksi**, panduan setup + tombol **Copy Kode Apps Script** (`scripts/google-apps-script-feedback.gs`), **Kirim Ulang Antrean**, **Salin TSV**, dan **Export JSON**.
+
 ## v1.10.0 (2026-12-04) — Materi High-Yield 18 Stase & Alur Pikir Pembahasan
 - **Fitur:** Menambahkan modul **Materi** komprehensif mencakup **78 topik (60 topik inti + catatan slide pelengkap) & 176 subtopik** di seluruh **18 stase UKMPPD** (Ringkasan Inti, Petunjuk Kunci, Patofisiologi, Penunjang, Tatalaksana, Jebakan Soal, Catatan Slide Mediko + Diagram Zoom, & Timestamp Video Kuliah) beserta pelacak status **Sudah Dipelajari** dan peluncur **"Latih Soal Subtopik"** 1 ketuk.
 - **Fitur:** Mengupgrade **Pembahasan Soal (`PembahasanCard`)** menjadi **Alur Pikir Klinis 4 Langkah** (*1. Bedah Kasus & Petunjuk Kunci → 2. Konsep & Klasifikasi → 3. Kenapa Jawabannya Kunci? → 4. Eliminasi Pengecoh & Jebakan*) untuk mengajarkan cara berpikir mengerjakan soal langkah demi langkah.

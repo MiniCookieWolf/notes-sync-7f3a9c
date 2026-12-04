@@ -3,17 +3,25 @@ import {
   AlertCircle,
   ArrowLeft,
   ArrowUpCircle,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Clock,
+  CloudOff,
+  CloudUpload,
+  Copy,
   Download,
+  ExternalLink,
   Eye,
+  FileSpreadsheet,
   HardDriveDownload,
   History,
   KeyRound,
   Layers,
   Lightbulb,
   Lock,
+  MessageSquareWarning,
   Moon,
   RefreshCw,
   RotateCcw,
@@ -21,6 +29,7 @@ import {
   ShieldCheck,
   Smartphone,
   Sun,
+  Trash2,
   Type,
   Upload,
   User,
@@ -28,6 +37,15 @@ import {
 } from 'lucide-react';
 import { CHANGELOG, type ChangeType } from '../lib/changelog';
 import { prefetchAllOfflineData } from '../lib/dataLoader';
+import {
+  FEEDBACK_SHEET_URL,
+  GOOGLE_APPS_SCRIPT_TEMPLATE,
+  formatFeedbackTSV,
+  getCategoryMeta,
+  resolveFeedbackWebhookUrl,
+  testFeedbackWebhook,
+  validateFeedbackWebhookUrl,
+} from '../lib/feedback';
 import {
   checkAndApplyPwaUpdate,
   getPwaState,
@@ -58,6 +76,9 @@ interface SettingsPageProps {
   onImportProgress: (next: UserProgress) => void;
   onResetProgress: () => void;
   onLockNow: () => void;
+  onSyncFeedbackQueue?: () => Promise<{ attempted: number; sent: number; failed: number }>;
+  onDeleteFeedback?: (id: string) => void;
+  onClearSentFeedbacks?: () => void;
   registerBackHandler?: (fn: (() => boolean) | null) => void;
   onBack: () => void;
 }
@@ -115,6 +136,9 @@ export function SettingsPage({
   onImportProgress,
   onResetProgress,
   onLockNow,
+  onSyncFeedbackQueue,
+  onDeleteFeedback,
+  onClearSentFeedbacks,
   registerBackHandler,
   onBack,
 }: SettingsPageProps) {
@@ -149,6 +173,17 @@ export function SettingsPage({
   const [resetStep, setResetStep] = useState<0 | 1 | 2 | 3>(0);
   const [resetDoneMsg, setResetDoneMsg] = useState('');
   const [expandedChangelogVer, setExpandedChangelogVer] = useState<string>(CHANGELOG[0]?.version || '');
+
+  const [webhookUrlDraft, setWebhookUrlDraft] = useState<string>(
+    () => progress.settings.feedbackWebhookUrl || ''
+  );
+  const [webhookTouched, setWebhookTouched] = useState(false);
+  const [webhookTesting, setWebhookTesting] = useState(false);
+  const [webhookStatus, setWebhookStatus] = useState<{ ok: boolean; msg: string } | null>(null);
+  const [syncingFeedback, setSyncingFeedback] = useState(false);
+  const [feedbackActionMsg, setFeedbackActionMsg] = useState('');
+  const [copiedScript, setCopiedScript] = useState(false);
+  const [copiedTsv, setCopiedTsv] = useState(false);
 
   useEffect(() => {
     const unsub = subscribePwaState(setPwaState);
@@ -353,6 +388,111 @@ export function SettingsPage({
       setResetStep(0);
       setResetDoneMsg('✅ Semua progres belajar berhasil di-reset ke awal!');
     }
+  };
+
+  const feedbackQueue = progress.feedbackQueue || [];
+  const pendingFeedbacks = feedbackQueue.filter((f) => f.status !== 'sent');
+  const sentFeedbacks = feedbackQueue.filter((f) => f.status === 'sent');
+  const activeWebhookUrl = resolveFeedbackWebhookUrl({ feedbackWebhookUrl: webhookUrlDraft });
+  const webhookValidation = validateFeedbackWebhookUrl(activeWebhookUrl);
+  const webhookConnected = Boolean(
+    webhookValidation.valid && webhookValidation.normalized
+  );
+
+  const handleSaveWebhookUrl = (e: React.FormEvent) => {
+    e.preventDefault();
+    setWebhookTouched(true);
+    setFeedbackActionMsg('');
+    const check = validateFeedbackWebhookUrl(webhookUrlDraft);
+    if (!check.valid) {
+      setWebhookStatus({ ok: false, msg: check.error || 'URL Web App tidak valid.' });
+      return;
+    }
+    setWebhookUrlDraft(check.normalized);
+    onUpdateSettings({ feedbackWebhookUrl: check.normalized });
+    setWebhookStatus(
+      check.normalized
+        ? {
+            ok: true,
+            msg: check.warning
+              ? `URL disimpan (${check.warning})`
+              : 'URL Web App Google Apps Script berhasil disimpan!',
+          }
+        : { ok: true, msg: 'URL khusus dihapus (menggunakan antrean lokal).' }
+    );
+  };
+
+  const handleTestWebhook = async () => {
+    setWebhookTouched(true);
+    setWebhookTesting(true);
+    setWebhookStatus(null);
+    try {
+      const targetUrl = resolveFeedbackWebhookUrl({ feedbackWebhookUrl: webhookUrlDraft });
+      const res = await testFeedbackWebhook(targetUrl);
+      setWebhookStatus({ ok: res.ok, msg: res.message });
+    } finally {
+      setWebhookTesting(false);
+    }
+  };
+
+  const handleSyncFeedback = async () => {
+    if (!onSyncFeedbackQueue) return;
+    setSyncingFeedback(true);
+    setFeedbackActionMsg('');
+    try {
+      const res = await onSyncFeedbackQueue();
+      if (res.attempted === 0) {
+        setFeedbackActionMsg('Tidak ada antrean yang perlu dikirim atau URL/internet belum siap.');
+      } else {
+        setFeedbackActionMsg(
+          `Sinkronisasi selesai: ${res.sent} terkirim ke Google Sheets${
+            res.failed > 0 ? `, ${res.failed} gagal` : ''
+          }.`
+        );
+      }
+    } finally {
+      setSyncingFeedback(false);
+    }
+  };
+
+  const handleCopyAppsScript = async () => {
+    try {
+      await navigator.clipboard.writeText(GOOGLE_APPS_SCRIPT_TEMPLATE);
+      setCopiedScript(true);
+      setTimeout(() => setCopiedScript(false), 2500);
+    } catch {
+      setFeedbackActionMsg('Gagal menyalin otomatis — silakan blok & salin kode secara manual.');
+    }
+  };
+
+  const handleCopyFeedbackTsv = async () => {
+    if (feedbackQueue.length === 0) return;
+    const tsv = formatFeedbackTSV(feedbackQueue);
+    try {
+      await navigator.clipboard.writeText(tsv);
+      setCopiedTsv(true);
+      setFeedbackActionMsg(
+        `${feedbackQueue.length} baris TSV disalin — tinggal Ctrl+V / Tempel langsung di Google Sheet!`
+      );
+      setTimeout(() => setCopiedTsv(false), 2500);
+    } catch {
+      setFeedbackActionMsg('Gagal menyalin TSV ke clipboard.');
+    }
+  };
+
+  const handleExportFeedbackJson = () => {
+    const json = JSON.stringify(
+      {
+        exportedAt: new Date().toISOString(),
+        sheetId: '1IHNZHED_4geziQcpeaAK55_z-TOJDfjj-K2m1WNjzH8',
+        count: feedbackQueue.length,
+        items: feedbackQueue,
+      },
+      null,
+      2
+    );
+    downloadJsonFile(json, `studypro-feedback-soal-${new Date().toISOString().slice(0, 10)}.json`);
+    setFeedbackActionMsg(`File JSON berisi ${feedbackQueue.length} feedback diunduh.`);
   };
 
   return (
@@ -656,6 +796,419 @@ export function SettingsPage({
         {backupErrorMsg && (
           <p className="flex items-center gap-1 text-[11px] font-semibold text-rose-400">
             <AlertCircle className="h-3.5 w-3.5 shrink-0" /> {backupErrorMsg}
+          </p>
+        )}
+      </section>
+
+      {/* Section 1b: Feedback Pembahasan Soal (Google Sheets) */}
+      <section className={cardCls}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <MessageSquareWarning className="h-4 w-4 text-amber-500" />
+            <p
+              className={`text-[11px] font-extrabold uppercase tracking-wider ${
+                dark ? 'text-slate-300' : 'text-slate-600'
+              }`}
+            >
+              Feedback Pembahasan Soal (Google Sheets)
+            </p>
+          </div>
+          <span
+            className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[10px] font-extrabold ${
+              webhookConnected
+                ? dark
+                  ? 'bg-emerald-500/20 text-emerald-300'
+                  : 'bg-emerald-100 text-emerald-800'
+                : dark
+                  ? 'bg-amber-500/20 text-amber-300'
+                  : 'bg-amber-100 text-amber-800'
+            }`}
+          >
+            {webhookConnected ? (
+              <>
+                <CloudUpload className="h-3 w-3" /> Terhubung
+              </>
+            ) : (
+              <>
+                <CloudOff className="h-3 w-3" /> Belum Terhubung
+              </>
+            )}
+          </span>
+        </div>
+
+        {/* Summary Counters + Target Sheet Link */}
+        <div className="grid grid-cols-3 gap-1.5 text-center">
+          <div className={`rounded-xl px-2 py-2 ${dark ? 'bg-slate-950/70' : 'bg-slate-100'}`}>
+            <p className={`text-sm font-black ${dark ? 'text-emerald-400' : 'text-emerald-700'}`}>
+              {sentFeedbacks.length}
+            </p>
+            <p className={`text-[10px] font-semibold ${dark ? 'text-slate-400' : 'text-slate-600'}`}>
+              Terkirim
+            </p>
+          </div>
+          <div className={`rounded-xl px-2 py-2 ${dark ? 'bg-slate-950/70' : 'bg-slate-100'}`}>
+            <p className={`text-sm font-black ${dark ? 'text-amber-400' : 'text-amber-700'}`}>
+              {pendingFeedbacks.length}
+            </p>
+            <p className={`text-[10px] font-semibold ${dark ? 'text-slate-400' : 'text-slate-600'}`}>
+              Antrean
+            </p>
+          </div>
+          <a
+            href={FEEDBACK_SHEET_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={`flex flex-col items-center justify-center rounded-xl border px-2 py-2 transition-colors ${
+              dark
+                ? 'border-emerald-500/30 bg-emerald-950/25 text-emerald-300 hover:bg-emerald-950/50'
+                : 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+            }`}
+          >
+            <FileSpreadsheet className="h-4 w-4" />
+            <span className="mt-0.5 inline-flex items-center gap-0.5 text-[10px] font-extrabold">
+              Buka Sheet <ExternalLink className="h-2.5 w-2.5" />
+            </span>
+          </a>
+        </div>
+
+        {/* Apps Script Webhook Form */}
+        <form onSubmit={handleSaveWebhookUrl} noValidate className="space-y-2 pt-1">
+          <label
+            htmlFor="feedback-webhook-url"
+            className={`block text-xs font-bold ${dark ? 'text-slate-200' : 'text-slate-800'}`}
+          >
+            URL Web App Google Apps Script (<code className="text-[11px]">/exec</code>)
+          </label>
+          <p
+            id="feedback-webhook-hint"
+            className={`text-[11px] leading-snug ${dark ? 'text-slate-400' : 'text-slate-600'}`}
+          >
+            Saat user tekan <strong>Kirim Feedback</strong> di soal, data (<em>Waktu</em>, <em>Kode Soal</em>,{' '}
+            <em>feedback</em>) langsung otomatis ditambahkan ke spreadsheet tujuan.
+          </p>
+          <input
+            id="feedback-webhook-url"
+            name="feedbackWebhookUrl"
+            type="url"
+            autoCorrect="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            value={webhookUrlDraft}
+            aria-invalid={webhookTouched && !webhookValidation.valid ? 'true' : 'false'}
+            aria-describedby={
+              webhookTouched && !webhookValidation.valid
+                ? 'feedback-webhook-hint feedback-webhook-error'
+                : 'feedback-webhook-hint'
+            }
+            onChange={(e) => {
+              setWebhookUrlDraft(e.target.value);
+              setWebhookStatus(null);
+            }}
+            onBlur={() => setWebhookTouched(true)}
+            placeholder="https://script.google.com/macros/s/.../exec"
+            className={`min-h-[44px] w-full rounded-xl border px-3 py-2 text-base font-mono focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 ${
+              dark
+                ? 'border-slate-700 bg-slate-950 text-slate-100 placeholder:text-slate-500'
+                : 'border-slate-300 bg-slate-50 text-slate-900 placeholder:text-slate-400'
+            } ${
+              webhookTouched && !webhookValidation.valid
+                ? '!border-rose-500'
+                : ''
+            }`}
+          />
+
+          {webhookTouched && !webhookValidation.valid && webhookValidation.error && (
+            <p
+              id="feedback-webhook-error"
+              className={`flex items-start gap-1.5 text-[11px] font-semibold leading-snug ${
+                dark ? 'text-rose-300' : 'text-rose-700'
+              }`}
+            >
+              <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+              <span>{webhookValidation.error}</span>
+            </p>
+          )}
+
+          {webhookValidation.valid && webhookValidation.warning && (
+            <p
+              className={`flex items-start gap-1.5 text-[11px] font-semibold leading-snug ${
+                dark ? 'text-amber-300' : 'text-amber-800'
+              }`}
+            >
+              <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+              <span>{webhookValidation.warning}</span>
+            </p>
+          )}
+
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="submit"
+              className="min-h-[40px] rounded-xl bg-emerald-600 px-3 py-2 text-xs font-extrabold text-white hover:bg-emerald-500 active:scale-[0.99]"
+            >
+              Simpan URL
+            </button>
+            <button
+              type="button"
+              disabled={webhookTesting}
+              onClick={handleTestWebhook}
+              className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold disabled:opacity-50 ${
+                dark
+                  ? 'border-cyan-500/40 bg-cyan-500/10 text-cyan-300 hover:bg-cyan-500/20'
+                  : 'border-cyan-600/40 bg-cyan-50 text-cyan-900 hover:bg-cyan-100'
+              }`}
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${webhookTesting ? 'animate-spin' : ''}`} />
+              {webhookTesting ? 'Menguji...' : 'Tes Koneksi'}
+            </button>
+          </div>
+        </form>
+
+        <div
+          role="status"
+          aria-live="polite"
+          className={
+            webhookStatus
+              ? `rounded-xl border px-3 py-2 text-[11px] font-semibold leading-snug ${
+                  webhookStatus.ok
+                    ? dark
+                      ? 'border-emerald-500/40 bg-emerald-950/35 text-emerald-200'
+                      : 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                    : dark
+                      ? 'border-rose-500/40 bg-rose-950/35 text-rose-200'
+                      : 'border-rose-300 bg-rose-50 text-rose-900'
+                }`
+              : 'sr-only'
+          }
+        >
+          {webhookStatus?.msg || ''}
+        </div>
+
+        {/* Collapsible 1-Minute Setup Guide */}
+        <details
+          className={`rounded-xl border ${
+            dark ? 'border-slate-800 bg-slate-950/60' : 'border-slate-200 bg-slate-50'
+          }`}
+        >
+          <summary
+            className={`flex cursor-pointer select-none items-center justify-between gap-2 p-3 text-xs font-extrabold list-none ${
+              dark ? 'text-cyan-300' : 'text-cyan-800'
+            }`}
+          >
+            <span>Panduan Setup Google Sheets (1 Menit) &amp; Kode Apps Script</span>
+            <ChevronDown className="h-4 w-4 shrink-0" />
+          </summary>
+          <div
+            className={`space-y-3 border-t px-3 pb-3 pt-2.5 text-[11px] leading-relaxed ${
+              dark ? 'border-slate-800 text-slate-300' : 'border-slate-200 text-slate-700'
+            }`}
+          >
+            <ol className="list-decimal pl-4 space-y-1">
+              <li>
+                Buka Google Sheet{' '}
+                <a
+                  href={FEEDBACK_SHEET_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={`font-bold underline ${dark ? 'text-emerald-300' : 'text-emerald-700'}`}
+                >
+                  Feedback Soal Aplikasi UKNPDPD
+                </a>
+                .
+              </li>
+              <li>
+                Klik menu <strong>Extensions</strong> (Ekstensi) → <strong>Apps Script</strong>.
+              </li>
+              <li>
+                Hapus kode bawaan, tempel skrip dari tombol di bawah, lalu tekan <strong>Save</strong>.
+              </li>
+              <li>
+                Klik <strong>Deploy → New deployment → Type: Web app</strong>, atur{' '}
+                <em>Execute as: Me</em> &amp; <em>Who has access: Anyone</em>, klik <strong>Deploy</strong>,
+                lalu salin URL <code className="font-mono">/exec</code> ke input di atas.
+              </li>
+            </ol>
+
+            <button
+              type="button"
+              onClick={handleCopyAppsScript}
+              className={`inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-extrabold ${
+                dark
+                  ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+                  : 'border-emerald-400 bg-emerald-50 text-emerald-900 hover:bg-emerald-100'
+              }`}
+            >
+              {copiedScript ? (
+                <>
+                  <Check className="h-3.5 w-3.5" /> Kode Apps Script Disalin!
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3.5 w-3.5" /> Copy Kode Apps Script
+                </>
+              )}
+            </button>
+
+            <pre
+              className={`max-h-40 overflow-auto rounded-lg border p-2.5 text-[10px] leading-relaxed font-mono ${
+                dark
+                  ? 'border-slate-800 bg-slate-950 text-slate-300'
+                  : 'border-slate-200 bg-white text-slate-800'
+              }`}
+            >
+              {GOOGLE_APPS_SCRIPT_TEMPLATE}
+            </pre>
+          </div>
+        </details>
+
+        {/* Queue & History */}
+        {feedbackQueue.length > 0 && (
+          <div className="space-y-2.5 pt-1">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p
+                className={`text-[11px] font-extrabold uppercase tracking-wider ${
+                  dark ? 'text-slate-300' : 'text-slate-700'
+                }`}
+              >
+                Antrean &amp; Riwayat ({feedbackQueue.length})
+              </p>
+              {sentFeedbacks.length > 0 && onClearSentFeedbacks && (
+                <button
+                  type="button"
+                  onClick={onClearSentFeedbacks}
+                  className={`text-[11px] font-semibold underline ${
+                    dark ? 'text-slate-400 hover:text-slate-200' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Bersihkan Terkirim
+                </button>
+              )}
+            </div>
+
+            <div className="space-y-2 max-h-64 overflow-y-auto pr-0.5">
+              {feedbackQueue.slice(0, 20).map((fb) => (
+                <div
+                  key={fb.id}
+                  className={`rounded-xl border p-2.5 text-[11px] space-y-1 ${
+                    dark ? 'border-slate-800 bg-slate-950/70' : 'border-slate-200 bg-slate-50'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                      <span className="font-mono font-bold">{fb.questionId}</span>
+                      <span
+                        className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                          dark ? 'bg-slate-800 text-slate-300' : 'bg-slate-200 text-slate-800'
+                        }`}
+                      >
+                        {getCategoryMeta(fb.category).shortTag}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span
+                        className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-extrabold ${
+                          fb.status === 'sent'
+                            ? dark
+                              ? 'bg-emerald-500/20 text-emerald-300'
+                              : 'bg-emerald-100 text-emerald-800'
+                            : fb.status === 'failed'
+                              ? dark
+                                ? 'bg-rose-500/20 text-rose-300'
+                                : 'bg-rose-100 text-rose-800'
+                              : dark
+                                ? 'bg-amber-500/20 text-amber-300'
+                                : 'bg-amber-100 text-amber-800'
+                        }`}
+                      >
+                        {fb.status === 'sent' ? (
+                          <>
+                            <CheckCircle2 className="h-3 w-3" /> Terkirim
+                          </>
+                        ) : fb.status === 'failed' ? (
+                          'Gagal'
+                        ) : (
+                          <>
+                            <Clock className="h-3 w-3" /> Antrean
+                          </>
+                        )}
+                      </span>
+                      {onDeleteFeedback && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteFeedback(fb.id)}
+                          aria-label={`Hapus feedback ${fb.questionId}`}
+                          className={`rounded-lg p-1 ${
+                            dark
+                              ? 'text-slate-400 hover:bg-slate-800 hover:text-rose-300'
+                              : 'text-slate-500 hover:bg-slate-200 hover:text-rose-700'
+                          }`}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <p className={`leading-snug ${dark ? 'text-slate-200' : 'text-slate-800'}`}>
+                    {fb.message}
+                  </p>
+                  <p className={`font-mono text-[10px] ${dark ? 'text-slate-400' : 'text-slate-600'}`}>
+                    {fb.waktu}
+                    {fb.sheetRow ? ` • Baris #${fb.sheetRow}` : ''}
+                  </p>
+                  {fb.status !== 'sent' && fb.lastError && (
+                    <p className={`text-[10px] ${dark ? 'text-amber-300' : 'text-amber-800'}`}>
+                      Info: {fb.lastError}
+                    </p>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
+              {pendingFeedbacks.length > 0 && onSyncFeedbackQueue && (
+                <button
+                  type="button"
+                  disabled={syncingFeedback}
+                  onClick={handleSyncFeedback}
+                  className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-[11px] font-extrabold text-white disabled:opacity-50"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${syncingFeedback ? 'animate-spin' : ''}`} />
+                  Kirim Ulang ({pendingFeedbacks.length})
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleCopyFeedbackTsv}
+                className={`inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-[11px] font-bold ${
+                  dark
+                    ? 'border-cyan-500/40 bg-cyan-500/10 text-cyan-300'
+                    : 'border-cyan-600/40 bg-cyan-50 text-cyan-900'
+                }`}
+              >
+                {copiedTsv ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                {copiedTsv ? 'Disalin (TSV)!' : 'Salin TSV Sheet'}
+              </button>
+              <button
+                type="button"
+                onClick={handleExportFeedbackJson}
+                className={`inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-[11px] font-bold ${
+                  dark
+                    ? 'border-slate-700 bg-slate-800 text-slate-200'
+                    : 'border-slate-300 bg-slate-100 text-slate-800'
+                }`}
+              >
+                <Download className="h-3.5 w-3.5" /> Export JSON
+              </button>
+            </div>
+          </div>
+        )}
+
+        {feedbackActionMsg && (
+          <p
+            className={`text-[11px] font-semibold ${
+              dark ? 'text-emerald-300' : 'text-emerald-800'
+            }`}
+          >
+            {feedbackActionMsg}
           </p>
         )}
       </section>
