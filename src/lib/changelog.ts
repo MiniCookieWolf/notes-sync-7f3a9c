@@ -14,6 +14,29 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.12.0',
+    date: '2026-12-05',
+    title: 'Pembahasan Sekuensial ("Mengapa Jawabannya Ini?" di Awal) & Audit Klasifikasi',
+    changes: [
+      {
+        type: 'fitur',
+        text: 'Menata ulang PembahasanCard agar "Mengapa Jawabannya [Kunci]?" selalu tampil sebagai Bagian 1 paling atas dengan alur runtut 3 langkah (Kata Kunci di Soal → Teori & Algoritma yang Dapat Diklik → Jadi, Inilah Jawabannya).',
+      },
+      {
+        type: 'fitur',
+        text: 'Menyempurnakan Bagian 2 "Mengapa Opsi Lain Salah?" untuk menampilkan penjelasan semua opsi pengecoh A–E berbasis rasional resmi, konsep pembeda terkurasi (6.700+ opsi), tabel klasifikasi, dan kontras kata kunci kasus.',
+      },
+      {
+        type: 'data',
+        text: 'Menangani feedback user pada Q-870043f77f (Antimetropia — perbaikan stem terpotong & kartu Kelainan Refraksi) dan Q-19fd8f12ec (Insulin — algoritma terapi DM PERKENI, rasional lengkap, dan penghapusan topik menyimpang), serta membersihkan kebocoran ekor pertanyaan & memperbaiki 20+ pola klasifikasi/subtopik.',
+      },
+      {
+        type: 'pipeline',
+        text: 'Menambah validasi negasi & konsistensi diagnosis pada 04_enrich_explanations.py, pemangkasan topik menyimpang, pembangun answerReasoning berbasis skor peluru terbaik, pembangun distractorHints lintas-opsi, serta regresi T8–T10 di qa_report.py.',
+      },
+    ],
+  },
+  {
     version: '1.11.0',
     date: '2026-12-04',
     title: 'Feedback Pembahasan Soal Otomatis ke Google Sheets',

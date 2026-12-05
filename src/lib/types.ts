@@ -53,6 +53,7 @@ export interface Question {
   clinicalClues?: string[];
   answerReasoning?: string;
   reasoningSource?: ReasoningSource;
+  distractorHints?: Record<string, string>;
   keywords: string[];
   image?: string | null;
   alsoIn?: string[];
@@ -110,6 +111,7 @@ export interface ManifestData {
   topicLinkedQuestions?: number;
   studyLinkedQuestions?: number;
   enrichedReasoningQuestions?: number;
+  distractorHintsQuestions?: number;
   totalClassifications?: number;
   totalStudyTopics?: number;
   totalStudySubtopics?: number;

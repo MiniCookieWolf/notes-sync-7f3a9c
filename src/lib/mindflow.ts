@@ -6,64 +6,60 @@ import type {
   TopicDetail,
 } from './types';
 
-export interface MindflowStep1 {
-  focusKey: QuestionFocus;
-  focusLabel: string;
-  strategyTip: string;
-  clues: string[];
-  hasQuestionImage: boolean;
-}
-
 export interface MindflowClassificationPreview {
   card: ClassificationCard;
   matchedBullets: string[];
   otherBulletCount: number;
 }
 
-export interface MindflowStep2 {
-  concepts: MindflowClassificationPreview[];
+export type WrongOptionSourceLabel =
+  | 'Pembahasan Resmi'
+  | 'Konsep Pembeda'
+  | 'Tabel Klasifikasi'
+  | 'Kontras Kasus';
+
+export interface MindflowWrongOption {
+  letter: string;
+  text: string;
+  rationale: string;
+  sourceLabel: WrongOptionSourceLabel;
+  isChosen: boolean;
+}
+
+export interface MindflowWhyAnswer {
+  answerKey: string;
+  answerText: string;
+  focusKey: QuestionFocus;
+  focusLabel: string;
+  strategyTip: string;
+  source: 'official' | 'option' | 'classification' | 'subtopic' | 'peer' | 'transcript' | 'fallback';
+  sourceLabel: string;
+  clues: string[];
+  hasQuestionImage: boolean;
+  theoryConcepts: MindflowClassificationPreview[];
   subtopicId?: string;
   subtopicTitle?: string;
   subtopicSkdi?: string;
   subtopicSummary?: string;
+  theoryPoint?: string;
   pathophysiology?: string;
   diagnostics: string[];
   management: string[];
-}
-
-export interface MindflowStep3 {
-  answerKey: string;
-  answerText: string;
-  reasoning: string;
+  conclusionText: string;
   extraNote?: string;
-  source: 'official' | 'option' | 'classification' | 'subtopic' | 'peer' | 'transcript' | 'fallback';
-  sourceLabel: string;
+  isOfficialMultiLine: boolean;
 }
 
-export interface MindflowOptionBreakdown {
-  letter: string;
-  text: string;
-  rationale: string;
-  isChosen: boolean;
-  isCorrect: boolean;
-}
-
-export interface MindflowStep4 {
-  chosenWrong?: {
-    letter: string;
-    text: string;
-    rationale: string;
-  };
-  otherDistractors: MindflowOptionBreakdown[];
+export interface MindflowWhyOthersWrong {
+  chosenWrong?: MindflowWrongOption;
+  wrongOptions: MindflowWrongOption[];
   pitfalls: string[];
   keyPearls: string[];
 }
 
 export interface QuestionMindflow {
-  step1: MindflowStep1;
-  step2: MindflowStep2;
-  step3: MindflowStep3;
-  step4: MindflowStep4;
+  whyAnswer: MindflowWhyAnswer;
+  whyOthersWrong: MindflowWhyOthersWrong;
 }
 
 const FOCUS_META: Record<QuestionFocus, { label: string; tip: string }> = {
@@ -116,12 +112,39 @@ function overlapScore(a: Set<string>, bText: string): number {
   return hits;
 }
 
-function selectMatchedBullets(card: ClassificationCard, targetBlob: string, answerText: string): string[] {
+function escapeRegex(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function cleanOptionPhrase(text: string): string {
+  return (text || '')
+    .trim()
+    .replace(/^[A-E]\.\s*/i, '')
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/^(?:pemberian|pemeriksaan|tindakan|tatalaksana|terapi|diagnosis|pasien)\s+/i, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+function trimSnippet(txt: string, limit = 205): string {
+  const clean = (txt || '').replace(/\s+/g, ' ').trim();
+  if (clean.length <= limit) return clean;
+  const cut = clean.slice(0, limit - 3);
+  const sep = Math.max(cut.lastIndexOf('.'), cut.lastIndexOf(';'), cut.lastIndexOf(' '));
+  return (sep > limit / 2 ? cut.slice(0, sep) : cut).replace(/[\s,;:-]+$/, '') + '...';
+}
+
+function selectMatchedBullets(
+  card: ClassificationCard,
+  targetBlob: string,
+  answerText: string
+): string[] {
   const targetTokens = tokenize(targetBlob);
-  const ansLow = (answerText || '').toLowerCase().trim();
+  const ansLow = cleanOptionPhrase(answerText);
   const scored = card.bullets.map((b, idx) => {
     let score = overlapScore(targetTokens, b);
-    if (ansLow && ansLow.length >= 4 && b.toLowerCase().includes(ansLow)) score += 6;
+    if (ansLow.length >= 4 && b.toLowerCase().includes(ansLow)) score += 8;
     return { b, idx, score };
   });
   scored.sort((x, y) => y.score - x.score || x.idx - y.idx);
@@ -130,20 +153,102 @@ function selectMatchedBullets(card: ClassificationCard, targetBlob: string, answ
   return card.bullets.slice(0, 1);
 }
 
+function selectBestSubtopicPoint(
+  subtopic: StudySubtopic | null,
+  focusKey: QuestionFocus,
+  ansText: string,
+  clues: string[],
+  stem: string
+): string | undefined {
+  if (!subtopic) return undefined;
+  type PoolItem = { text: string; kind: 'management' | 'diagnostics' | 'keyClue' | 'patho' | 'summary' };
+  const pool: PoolItem[] = [];
+  for (const m of subtopic.management || []) pool.push({ text: m, kind: 'management' });
+  for (const d of subtopic.diagnostics || []) pool.push({ text: d, kind: 'diagnostics' });
+  for (const k of subtopic.keyClues || []) pool.push({ text: k, kind: 'keyClue' });
+  if (subtopic.pathophysiology) pool.push({ text: subtopic.pathophysiology, kind: 'patho' });
+  if (subtopic.summary) pool.push({ text: subtopic.summary, kind: 'summary' });
+  if (pool.length === 0) return undefined;
+
+  const ansClean = cleanOptionPhrase(ansText);
+  const ansTokens = tokenize(ansText);
+  const clueTokens = tokenize(`${clues.join(' ')} ${stem}`);
+  const ansRx = ansClean.length >= 4 ? new RegExp(`\\b${escapeRegex(ansClean)}\\b`, 'i') : null;
+
+  let bestText = pool[0].text;
+  let bestScore = -1;
+
+  for (const item of pool) {
+    const low = item.text.toLowerCase();
+    let score = 0;
+    if (ansRx && ansRx.test(low)) score += 10;
+    else if (ansClean.length >= 4 && low.includes(ansClean)) score += 7;
+    const ansOverlap = overlapScore(ansTokens, item.text);
+    score += ansOverlap * 4;
+    score += Math.min(overlapScore(clueTokens, item.text), 4);
+    if (ansOverlap > 0 || score >= 7) {
+      if (focusKey === 'terapi' && item.kind === 'management') score += 2;
+      else if (focusKey === 'pemeriksaan' && item.kind === 'diagnostics') score += 2;
+      else if (focusKey === 'patofisiologi' && item.kind === 'patho') score += 2;
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      bestText = item.text;
+    }
+  }
+
+  return bestScore >= 2 ? bestText : subtopic.summary || bestText;
+}
+
 function deriveFallbackClues(q: Question): string[] {
   const out: string[] = [];
   const s = q.stem || '';
+  const od = s.match(/\b(?:mata\s+kanan|OD)\b[^.;\n]{0,50}?\b([SC]\s*[+-]\s*\d+(?:[.,]\d+)?(?:\s*D)?)\b/i);
+  if (od) out.push(`OD ${od[1].trim()}`);
+  const os = s.match(/\b(?:mata\s+kiri|OS)\b[^.;\n]{0,50}?\b([SC]\s*[+-]\s*\d+(?:[.,]\d+)?(?:\s*D)?)\b/i);
+  if (os) out.push(`OS ${os[1].trim()}`);
   const td = s.match(/\bTD\s*[:=]?\s*(\d{2,3}\s*\/\s*\d{2,3})/i);
   if (td) out.push(`TD ${td[1].replace(/\s+/g, '')} mmHg`);
-  const t = s.match(/\bsuhu\s*[:=]?\s*(3[4-9]|4[0-3](?:[.,]\d+)?)/i);
+  const t = s.match(/\bsuhu\s*[:=]?\s*((?:3[4-9]|4[0-3])(?:[.,]\d+)?)/i);
   if (t) out.push(`Suhu ${t[1]} °C`);
   for (const kw of q.keywords || []) {
-    if (out.length >= 5) break;
+    if (out.length >= 6) break;
     if (kw && kw.length >= 4 && s.toLowerCase().includes(kw.toLowerCase())) {
       out.push(kw);
     }
   }
   return out;
+}
+
+function findClientClassificationContrast(
+  optText: string,
+  ansText: string,
+  theoryConcepts: MindflowClassificationPreview[]
+): { rationale: string; sourceLabel: 'Tabel Klasifikasi' } | null {
+  const optClean = cleanOptionPhrase(optText);
+  if (optClean.length < 5) return null;
+  const optRx = new RegExp(`\\b${escapeRegex(optClean)}\\b`, 'i');
+  const ansClean = cleanOptionPhrase(ansText);
+  const ansRx = ansClean.length >= 5 ? new RegExp(`\\b${escapeRegex(ansClean)}\\b`, 'i') : null;
+
+  for (const preview of theoryConcepts) {
+    for (const bullet of preview.card.bullets) {
+      const sents = bullet
+        .split(/(?<!\d)[.;!?](?!\d)\s+|\s*\|\s*|\n+/)
+        .map((p) => p.trim())
+        .filter((p) => p.length >= 20);
+      for (const sent of sents) {
+        const mOpt = optRx.exec(sent);
+        if (!mOpt) continue;
+        if (ansRx && ansRx.test(sent)) continue;
+        return {
+          rationale: `Kurang sesuai (${preview.card.heading}): ${trimSnippet(sent, 200)}`,
+          sourceLabel: 'Tabel Klasifikasi',
+        };
+      }
+    }
+  }
+  return null;
 }
 
 export function buildQuestionMindflow(
@@ -157,27 +262,19 @@ export function buildQuestionMindflow(
   const fMeta = FOCUS_META[focusKey] || FOCUS_META.diagnosis;
   const clues = q.clinicalClues && q.clinicalClues.length > 0 ? q.clinicalClues : deriveFallbackClues(q);
 
-  const step1: MindflowStep1 = {
-    focusKey,
-    focusLabel: fMeta.label,
-    strategyTip: fMeta.tip,
-    clues,
-    hasQuestionImage: Boolean(q.image),
-  };
-
   const ansKey = q.answer || '';
   const ansText = (ansKey && q.options?.[ansKey]) || '';
-  const targetBlob = `${ansText} ${q.rationale || ''} ${(q.keywords || []).join(' ')}`;
+  const targetBlob = `${ansText} ${clues.join(' ')} ${q.rationale || ''} ${(q.keywords || []).join(' ')}`;
 
   const seenCardIds = new Set<string>();
-  const concepts: MindflowClassificationPreview[] = [];
+  const theoryConcepts: MindflowClassificationPreview[] = [];
 
   for (const cid of q.classificationIds || []) {
     const card = classificationsMap[cid];
     if (card && !seenCardIds.has(card.id)) {
       seenCardIds.add(card.id);
       const matchedBullets = selectMatchedBullets(card, targetBlob, ansText);
-      concepts.push({
+      theoryConcepts.push({
         card,
         matchedBullets,
         otherBulletCount: Math.max(0, card.bullets.length - matchedBullets.length),
@@ -186,7 +283,7 @@ export function buildQuestionMindflow(
   }
 
   // Fallback match by exact heading inside materiSections if classificationIds absent
-  if (concepts.length === 0 && q.materiSections?.length) {
+  if (theoryConcepts.length === 0 && q.materiSections?.length) {
     const allCards = Object.values(classificationsMap);
     for (const sec of q.materiSections) {
       const hLow = sec.heading.toLowerCase();
@@ -194,7 +291,7 @@ export function buildQuestionMindflow(
       if (card && !seenCardIds.has(card.id)) {
         seenCardIds.add(card.id);
         const matchedBullets = selectMatchedBullets(card, targetBlob, ansText);
-        concepts.push({
+        theoryConcepts.push({
           card,
           matchedBullets,
           otherBulletCount: Math.max(0, card.bullets.length - matchedBullets.length),
@@ -203,119 +300,151 @@ export function buildQuestionMindflow(
     }
   }
 
-  const step2: MindflowStep2 = {
-    concepts,
-    subtopicId: studySubtopic?.id,
-    subtopicTitle: studySubtopic?.title || topic?.title,
-    subtopicSkdi: studySubtopic?.skdi || topic?.skdi,
-    subtopicSummary: studySubtopic?.summary || q.materiSummary || undefined,
-    pathophysiology: studySubtopic?.pathophysiology,
-    diagnostics: studySubtopic?.diagnostics || [],
-    management: studySubtopic?.management || [],
-  };
+  const theoryPoint = selectBestSubtopicPoint(studySubtopic, focusKey, ansText, clues, q.stem || '');
+  const subtopicSummary = studySubtopic?.summary || q.materiSummary || undefined;
 
-  // Step 3: Why is the answer correct?
+  // Step 3 conclusion: why is the answer right?
   const officialRat = (q.rationale || '').trim();
   const ansOptRat = (ansKey && q.optionRationales?.[ansKey]?.trim()) || '';
   const enrichedReasoning = (q.answerReasoning || '').trim();
 
-  let reasoning = '';
+  let conclusionText = '';
   let extraNote: string | undefined;
-  let step3Source: MindflowStep3['source'] = 'fallback';
+  let conclusionSource: MindflowWhyAnswer['source'] = 'fallback';
   let sourceLabel = 'Ringkasan Pembahasan';
+  let isOfficialMultiLine = false;
 
   if (officialRat.length >= 35) {
-    reasoning = officialRat;
-    step3Source = 'official';
+    conclusionText = officialRat;
+    conclusionSource = 'official';
     sourceLabel = 'Pembahasan Utama';
+    isOfficialMultiLine = true;
     if (ansOptRat.length >= 20 && !officialRat.toLowerCase().includes(ansOptRat.slice(0, 28).toLowerCase())) {
       extraNote = ansOptRat;
     }
   } else if (ansOptRat.length >= 25) {
-    reasoning = ansOptRat;
-    step3Source = 'option';
+    conclusionText = ansOptRat;
+    conclusionSource = 'option';
     sourceLabel = `Rasional Opsi ${ansKey}`;
   } else if (enrichedReasoning.length >= 20) {
-    reasoning = enrichedReasoning;
-    step3Source = q.reasoningSource || 'subtopic';
+    conclusionText = enrichedReasoning;
+    conclusionSource = q.reasoningSource || 'subtopic';
     sourceLabel =
-      step3Source === 'classification'
+      conclusionSource === 'classification'
         ? 'Berbasis Klasifikasi Klinis'
-        : step3Source === 'subtopic'
+        : conclusionSource === 'subtopic'
           ? 'Berbasis Materi High-Yield'
-          : step3Source === 'peer'
-            ? 'Rujukan Soal Diagnosis Sama'
+          : conclusionSource === 'peer'
+            ? 'Rujukan Konsep Diagnosis'
             : 'Kutipan Kuliah Mediko';
-  } else if (concepts.length > 0 && concepts[0].matchedBullets.length > 0) {
-    reasoning = `Berdasarkan ${concepts[0].card.heading}: ${concepts[0].matchedBullets[0]}`;
-    step3Source = 'classification';
+  } else if (theoryConcepts.length > 0 && theoryConcepts[0].matchedBullets.length > 0) {
+    const lead = clues.length > 0 ? `Dari kata kunci (${clues.slice(0, 3).join(', ')}), ` : '';
+    const suffix = ansText ? ` → Jadi jawabannya ${ansKey} (${ansText}).` : '';
+    conclusionText = `${lead}sesuai ${theoryConcepts[0].card.heading}: ${theoryConcepts[0].matchedBullets[0]}${suffix}`;
+    conclusionSource = 'classification';
     sourceLabel = 'Klasifikasi Medis';
-  } else if (studySubtopic?.summary) {
-    reasoning = `Pilihan "${ansText || ansKey}" selaras dengan konsep ${studySubtopic.title}: ${studySubtopic.summary}`;
-    step3Source = 'subtopic';
+  } else if (theoryPoint) {
+    const lead = clues.length > 0 ? `Dari kata kunci (${clues.slice(0, 3).join(', ')}), ` : '';
+    const suffix = ansText ? ` → Jadi jawabannya ${ansKey} (${ansText}).` : '';
+    conclusionText = `${lead}selaras dengan konsep ${studySubtopic?.title || 'materi inti'}: ${theoryPoint}${suffix}`;
+    conclusionSource = 'subtopic';
     sourceLabel = 'Materi High-Yield';
   } else if (officialRat.length > 0) {
-    reasoning = officialRat;
-    step3Source = 'official';
+    conclusionText = officialRat;
+    conclusionSource = 'official';
     sourceLabel = 'Catatan Jawaban';
+    isOfficialMultiLine = true;
   } else if (q.answerVerified) {
-    reasoning = `Kunci terverifikasi adalah ${ansKey}${ansText ? ` (${ansText})` : ''}. Cocokkan ciri kunci kasus pada Langkah 1 dengan konsep diagnosis/terapi utama pada Langkah 2.`;
-    step3Source = 'fallback';
+    const lead = clues.length > 0 ? `Kata kunci kasus (${clues.slice(0, 3).join(', ')}) mengarah pada ` : 'Kunci terverifikasi adalah ';
+    conclusionText = `${lead}${ansKey}${ansText ? ` (${ansText})` : ''}. Cocokkan ciri kunci pada Langkah 1 dengan konsep teori pada Langkah 2.`;
+    conclusionSource = 'fallback';
     sourceLabel = 'Verifikasi Kunci';
   } else {
-    reasoning = `Kunci tercatat sebagai ${ansKey}${ansText ? ` (${ansText})` : ''} (belum terverifikasi penuh). Telaah kembali temuan klinis dan referensi materi di bawah.`;
-    step3Source = 'fallback';
+    conclusionText = `Kunci tercatat sebagai ${ansKey}${ansText ? ` (${ansText})` : ''} (belum terverifikasi penuh). Telaah kembali kata kunci di atas dan referensi materi terkait di bawah.`;
+    conclusionSource = 'fallback';
     sourceLabel = 'Belum Terverifikasi';
   }
 
-  const step3: MindflowStep3 = {
+  const whyAnswer: MindflowWhyAnswer = {
     answerKey: ansKey,
     answerText: ansText,
-    reasoning,
-    extraNote,
-    source: step3Source,
+    focusKey,
+    focusLabel: fMeta.label,
+    strategyTip: fMeta.tip,
+    source: conclusionSource,
     sourceLabel,
+    clues,
+    hasQuestionImage: Boolean(q.image),
+    theoryConcepts,
+    subtopicId: studySubtopic?.id,
+    subtopicTitle: studySubtopic?.title || topic?.title,
+    subtopicSkdi: studySubtopic?.skdi || topic?.skdi,
+    subtopicSummary,
+    theoryPoint,
+    pathophysiology: studySubtopic?.pathophysiology,
+    diagnostics: studySubtopic?.diagnostics || [],
+    management: studySubtopic?.management || [],
+    conclusionText,
+    extraNote,
+    isOfficialMultiLine,
   };
 
-  // Step 4: Distractor elimination & exam pitfalls
-  const optionEntries = Object.entries(q.options || {});
-  let chosenWrong: MindflowStep4['chosenWrong'];
-  const otherDistractors: MindflowOptionBreakdown[] = [];
+  // Section 2: Explain why EVERY other option (A–E except key) is wrong
+  const optionEntries = Object.entries(q.options || {}).sort(([a], [b]) => a.localeCompare(b));
+  const wrongOptions: MindflowWrongOption[] = [];
+  const topCluesText = clues.slice(0, 3).join(', ');
 
-  for (const [letter, optText] of optionEntries) {
+  for (const [letter, rawOptText] of optionEntries) {
     if (letter === ansKey) continue;
-    const rawOptRat = (q.optionRationales?.[letter] || '').trim();
-    const isChosen = Boolean(chosen && chosen === letter);
+    const optText = (rawOptText || '').trim();
+    if (!optText) continue;
 
-    if (isChosen) {
-      const hint =
-        rawOptRat ||
-        `Opsi ${letter} ("${optText}") kurang tepat dibanding ${ansKey}${ansText ? ` ("${ansText}")` : ''}. Periksa ulang kriteria pembeda pada Langkah 2 agar tidak terjebak pengecoh.`;
-      chosenWrong = {
-        letter,
-        text: optText,
-        rationale: hint,
-      };
-    } else if (rawOptRat) {
-      otherDistractors.push({
-        letter,
-        text: optText,
-        rationale: rawOptRat,
-        isChosen: false,
-        isCorrect: false,
-      });
+    const isChosen = Boolean(chosen && chosen === letter);
+    const officialOpt = (q.optionRationales?.[letter] || '').trim();
+    const distractorHint = (q.distractorHints?.[letter] || '').trim();
+
+    let rationale = '';
+    let optSource: WrongOptionSourceLabel = 'Kontras Kasus';
+
+    if (officialOpt.length >= 10) {
+      rationale = officialOpt;
+      optSource = 'Pembahasan Resmi';
+    } else if (distractorHint.length >= 10) {
+      rationale = distractorHint;
+      optSource = 'Konsep Pembeda';
+    } else {
+      const clsContrast = findClientClassificationContrast(optText, ansText, theoryConcepts);
+      if (clsContrast) {
+        rationale = clsContrast.rationale;
+        optSource = clsContrast.sourceLabel;
+      } else if (topCluesText && ansText) {
+        rationale = `Opsi "${optText}" tidak sesuai dengan temuan kunci kasus ini (${topCluesText}) yang lebih mengarah pada ${ansKey} (${ansText}).`;
+      } else if (ansText) {
+        rationale = `Pilihan "${optText}" kurang tepat dibanding ${ansKey} (${ansText}) berdasarkan kriteria utama pertanyaan ini.`;
+      } else {
+        rationale = `Pilihan "${optText}" tidak memenuhi temuan kunci utama pada skenario kasus ini.`;
+      }
     }
+
+    wrongOptions.push({
+      letter,
+      text: optText,
+      rationale,
+      sourceLabel: optSource,
+      isChosen,
+    });
   }
 
+  const chosenWrong = wrongOptions.find((w) => w.isChosen);
   const pitfalls = studySubtopic?.pitfalls ? [...studySubtopic.pitfalls] : [];
   const keyPearls = studySubtopic?.keyClues ? [...studySubtopic.keyClues] : [];
 
-  const step4: MindflowStep4 = {
+  const whyOthersWrong: MindflowWhyOthersWrong = {
     chosenWrong,
-    otherDistractors,
+    wrongOptions,
     pitfalls,
     keyPearls,
   };
 
-  return { step1, step2, step3, step4 };
+  return { whyAnswer, whyOthersWrong };
 }

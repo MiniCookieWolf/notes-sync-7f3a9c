@@ -1,5 +1,11 @@
 # Riwayat Update — UKMPPD Active Mastery
 
+## v1.12.0 (2026-12-05) — Pembahasan Sekuensial & Audit Klasifikasi 9.758 Soal
+- **Fitur:** Menata ulang **Pembahasan (`PembahasanCard`)** sehingga **"Mengapa Jawabannya [Kunci]?"** selalu berada di **Bagian 1 paling atas** dengan alur berpikir runtut **1. Kata Kunci di Soal → 2. Teori & Algoritma → 3. Jadi, Inilah Jawabannya**, lengkap dengan tabel klasifikasi & subtopik materi yang bisa langsung diklik.
+- **Fitur:** Mengupgrade **Bagian 2 ("Mengapa Opsi Lain Salah?")** agar merangkum **seluruh opsi pengecoh A–E** (berbasis rasional resmi, konsep pembeda terkurasi, tabel klasifikasi, dan kontras temuan klinis soal) beserta **Jebakan Soal UKMPPD**.
+- **Data:** Menindaklanjuti laporan feedback user untuk `Q-870043f77f` (perbaikan stem Mata OD/OS Antimetropia & penambahan kartu `kelainan_refraksi_klasifikasi`) dan `Q-19fd8f12ec` (penambahan kartu `algoritma_terapi_dm_perkeni` untuk indikasi Insulin PERKENI, penghapusan tautan topik menyimpang, & pembahasan lengkap Opsi A–E).
+- **Pipeline:** Menambahkan *negation-aware regex guard*, konsistensi diagnosis untuk tautan klasifikasi/subtopik, perbaikan stem & ekor soal yang bocor ke pembahasan, pemangkasan topik/slide menyimpang, skor pemilihan poin materi terbaik untuk `answerReasoning`, pembangun otomatis `distractorHints`, serta uji regresi `T8–T10` di `qa_report.py`.
+
 ## v1.11.0 (2026-12-04) — Feedback Pembahasan Soal Otomatis ke Google Sheets
 - **Fitur:** Menambahkan tombol **"Beri Feedback Pembahasan"** dan kode soal (`Kode: Q-...`) pada kartu pembahasan (`PembahasanCard`) untuk melaporkan kunci jawaban keliru, pembahasan kurang lengkap/ilmiah, salah taut klasifikasi/materi, atau masalah teks/gambar soal.
 - **Fitur:** Dialog form aksesibel (`FeedbackModal` berbasis native `<dialog>`) lengkap dengan pilihan jenis masalah, saran kunci alternatif, validasi pasca-interaksi, serta antrean offline lokal yang otomatis tersinkron ke Google Sheets **Feedback Soal Aplikasi UKNPDPD** via Google Apps Script Web App.

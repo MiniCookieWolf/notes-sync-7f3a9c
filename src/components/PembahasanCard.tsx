@@ -186,6 +186,7 @@ export function PembahasanCard({
   const srsPreview = previewSRSIntervals(srsSnapshot, q.id, q.specialty, isCorrect);
 
   const mindflow = buildQuestionMindflow(q, chosen || null, classificationsMap, studySubtopic, topic);
+  const { whyAnswer, whyOthersWrong } = mindflow;
 
   const rationaleLines = mergeWrappedLines(
     (q.rationale || '')
@@ -194,8 +195,7 @@ export function PembahasanCard({
       .filter(Boolean)
   );
 
-  const hasOptionRationales = Boolean(q.optionRationales && Object.keys(q.optionRationales).length > 0);
-  const shownClassHeadings = new Set(mindflow.step2.concepts.map((c) => c.card.heading.toLowerCase()));
+  const shownClassHeadings = new Set(whyAnswer.theoryConcepts.map((c) => c.card.heading.toLowerCase()));
 
   const extraSlideSections = (q.materiSections || [])
     .filter((sec) => !shownClassHeadings.has((sec.heading || '').toLowerCase()))
@@ -226,14 +226,18 @@ export function PembahasanCard({
     studySubtopic?.skdi ||
     (q.materiSections || []).find((s) => s.skdi)?.skdi ||
     topic?.skdi ||
-    mindflow.step2.concepts[0]?.card.skdi ||
+    whyAnswer.theoryConcepts[0]?.card.skdi ||
     '';
 
-  const subClassCards = mindflow.step2.concepts.map((c) => c.card);
+  const subClassCards = whyAnswer.theoryConcepts.map((c) => c.card);
   const allRelatedSubtopics = [
     ...(studySubtopic ? [studySubtopic] : []),
     ...relatedSubtopics.filter((r) => r.id !== studySubtopic?.id),
   ];
+
+  const remainingWrongOptions = whyOthersWrong.chosenWrong
+    ? whyOthersWrong.wrongOptions.filter((w) => w.letter !== whyOthersWrong.chosenWrong!.letter)
+    : whyOthersWrong.wrongOptions;
 
   return (
     <section
@@ -297,82 +301,109 @@ export function PembahasanCard({
         </div>
       )}
 
-      {/* === ALUR PIKIR KLINIS (4-STEP MINDFLOW) === */}
-      <div className="space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <p
-            className={`text-[11px] font-extrabold uppercase tracking-wider flex items-center gap-1.5 ${
-              dark ? 'text-teal-300' : 'text-teal-800'
-            }`}
-          >
-            <Lightbulb className="h-3.5 w-3.5" /> Alur Pikir Klinis (Cara Membaca Soal)
-          </p>
-        </div>
-
-        {/* STEP 1: Bedah Kasus & Petunjuk Kunci */}
-        <div
-          className={`rounded-2xl border p-3.5 space-y-2 ${
-            dark ? 'border-slate-700/80 bg-slate-950/60' : 'border-slate-200 bg-slate-50/90'
-          }`}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-xs font-extrabold">
-              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-teal-600 text-[11px] font-bold text-white">
-                1
-              </span>
-              Bedah Kasus &amp; Petunjuk Kunci
+      {/* === BAGIAN 1 (SELALU DI AWAL): MENGAPA JAWABANNYA [KUNCI]? === */}
+      <div
+        className={`rounded-2xl border-l-4 border-emerald-500 border p-4 space-y-3.5 ${
+          dark ? 'border-emerald-700/60 bg-emerald-950/20' : 'border-emerald-200 bg-emerald-50/55'
+        }`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-xs font-extrabold text-white">
+              1
             </span>
+            <h3 className={`text-sm font-extrabold ${dark ? 'text-emerald-200' : 'text-emerald-950'}`}>
+              Mengapa Jawabannya {whyAnswer.answerKey ? `${whyAnswer.answerKey}` : 'Ini'}?
+            </h3>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
             <span
-              className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+              className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
                 dark
                   ? 'bg-sky-950 text-sky-300 border border-sky-700/60'
                   : 'bg-sky-50 text-sky-800 border border-sky-200'
               }`}
             >
-              Fokus: {mindflow.step1.focusLabel}
+              Fokus: {whyAnswer.focusLabel}
+            </span>
+            <span
+              className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                dark ? 'bg-emerald-900/80 text-emerald-200' : 'bg-emerald-200/80 text-emerald-900'
+              }`}
+            >
+              {whyAnswer.sourceLabel}
             </span>
           </div>
-
-          <p className={`text-xs leading-relaxed ${dark ? 'text-slate-300' : 'text-slate-700'}`}>
-            {mindflow.step1.strategyTip}
-          </p>
-
-          {mindflow.step1.clues.length > 0 && (
-            <div className="flex flex-wrap gap-1.5 pt-0.5">
-              {mindflow.step1.clues.map((clue, i) => (
-                <span
-                  key={i}
-                  className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${
-                    dark
-                      ? 'bg-slate-800 text-amber-200 border border-slate-700'
-                      : 'bg-amber-50 text-amber-900 border border-amber-200'
-                  }`}
-                >
-                  <Target className="h-3 w-3 shrink-0 opacity-80" />
-                  {clue}
-                </span>
-              ))}
-            </div>
-          )}
         </div>
 
-        {/* STEP 2: Konsep & Klasifikasi Penyakit */}
-        {(mindflow.step2.concepts.length > 0 || mindflow.step2.subtopicSummary) && (
+        {whyAnswer.answerText && (
           <div
-            className={`rounded-2xl border p-3.5 space-y-2.5 ${
-              dark ? 'border-indigo-700/50 bg-indigo-950/20' : 'border-indigo-200 bg-indigo-50/50'
+            className={`flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-extrabold border ${
+              dark
+                ? 'bg-emerald-900/45 text-emerald-100 border-emerald-700/60'
+                : 'bg-white text-emerald-900 border-emerald-200'
             }`}
           >
-            <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 text-xs font-extrabold">
-                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-indigo-600 text-[11px] font-bold text-white">
-                  2
-                </span>
-                Konsep &amp; Klasifikasi Penyakit
-              </span>
-            </div>
+            <CheckCircle2 className={`h-4 w-4 shrink-0 ${dark ? 'text-emerald-400' : 'text-emerald-600'}`} />
+            <span>
+              Kunci {whyAnswer.answerKey}: {whyAnswer.answerText}
+            </span>
+          </div>
+        )}
 
-            {mindflow.step2.concepts.map((preview) => (
+        {/* Vertical Sequential Reasoning Chain: 1. Kata Kunci -> 2. Teori -> 3. Jadi Jawabannya */}
+        <div className={`relative space-y-3 pl-5 border-l-2 ml-2.5 ${dark ? 'border-emerald-700/60' : 'border-emerald-300'}`}>
+          {/* Langkah 1: Kata Kunci di Soal */}
+          <div className="relative space-y-1.5">
+            <span
+              className={`absolute -left-[29px] top-0.5 flex h-4 w-4 items-center justify-center rounded-full text-[9px] font-extrabold ${
+                dark ? 'bg-amber-500 text-slate-950' : 'bg-amber-500 text-white'
+              }`}
+            >
+              1
+            </span>
+            <p className={`text-[11px] font-extrabold uppercase tracking-wider flex items-center gap-1 ${dark ? 'text-amber-300' : 'text-amber-900'}`}>
+              <Target className="h-3.5 w-3.5" /> Kata Kunci di Soal
+            </p>
+            {whyAnswer.clues.length > 0 ? (
+              <div className="flex flex-wrap gap-1.5">
+                {whyAnswer.clues.map((clue, i) => (
+                  <span
+                    key={i}
+                    className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-semibold ${
+                      dark
+                        ? 'bg-slate-800/90 text-amber-200 border border-slate-700'
+                        : 'bg-amber-50 text-amber-950 border border-amber-200'
+                    }`}
+                  >
+                    {clue}
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <p className={`text-xs leading-relaxed ${dark ? 'text-slate-300' : 'text-slate-700'}`}>
+                Simak temuan klinis utama pada skenario soal di atas.
+              </p>
+            )}
+            <p className={`text-[11px] leading-relaxed ${dark ? 'text-slate-300/90' : 'text-slate-600'}`}>
+              {whyAnswer.strategyTip}
+            </p>
+          </div>
+
+          {/* Langkah 2: Teori & Algoritma */}
+          <div className="relative space-y-2">
+            <span
+              className={`absolute -left-[29px] top-0.5 flex h-4 w-4 items-center justify-center rounded-full text-[9px] font-extrabold ${
+                dark ? 'bg-indigo-500 text-white' : 'bg-indigo-600 text-white'
+              }`}
+            >
+              2
+            </span>
+            <p className={`text-[11px] font-extrabold uppercase tracking-wider flex items-center gap-1 ${dark ? 'text-indigo-300' : 'text-indigo-900'}`}>
+              <Layers className="h-3.5 w-3.5" /> Teori &amp; Algoritma Klinis
+            </p>
+
+            {whyAnswer.theoryConcepts.map((preview) => (
               <div
                 key={preview.card.id}
                 className={`rounded-xl border p-3 space-y-2 ${
@@ -397,7 +428,7 @@ export function PembahasanCard({
                         onOpenResource({
                           kind: 'classification',
                           card: preview.card,
-                          highlightAnswer: mindflow.step3.answerText,
+                          highlightAnswer: whyAnswer.answerText,
                           relatedSubtopics: allRelatedSubtopics,
                         })
                       }
@@ -430,15 +461,16 @@ export function PembahasanCard({
               </div>
             ))}
 
-            {mindflow.step2.subtopicSummary && (
+            {(whyAnswer.theoryPoint || whyAnswer.subtopicSummary) && (
               <div
                 className={`rounded-xl border p-3 space-y-1.5 ${
-                  dark ? 'border-slate-700/80 bg-slate-900/75' : 'border-slate-200 bg-white'
+                  dark ? 'border-slate-700/80 bg-slate-900/80' : 'border-slate-200 bg-white'
                 }`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className={`text-xs font-bold ${dark ? 'text-teal-300' : 'text-teal-800'}`}>
-                    {mindflow.step2.subtopicTitle || 'Ringkasan Materi Inti'}
+                    {whyAnswer.subtopicTitle || 'Konsep Inti High-Yield'}
+                    {whyAnswer.subtopicSkdi ? ` • SKDI ${whyAnswer.subtopicSkdi}` : ''}
                   </span>
                   {studySubtopic && onOpenResource && (
                     <button
@@ -461,174 +493,199 @@ export function PembahasanCard({
                     </button>
                   )}
                 </div>
-                <p className={`text-xs leading-relaxed ${dark ? 'text-slate-200' : 'text-slate-700'}`}>
-                  {mindflow.step2.subtopicSummary}
-                </p>
+                {whyAnswer.theoryPoint && (
+                  <p className={`text-xs leading-relaxed font-medium ${dark ? 'text-slate-100' : 'text-slate-800'}`}>
+                    {whyAnswer.theoryPoint}
+                  </p>
+                )}
+                {whyAnswer.subtopicSummary && whyAnswer.subtopicSummary !== whyAnswer.theoryPoint && (
+                  <p className={`text-[11px] leading-relaxed ${dark ? 'text-slate-300' : 'text-slate-600'}`}>
+                    {whyAnswer.subtopicSummary}
+                  </p>
+                )}
               </div>
             )}
-          </div>
-        )}
 
-        {/* STEP 3: Kenapa Jawabannya [Kunci]? */}
+            {whyAnswer.theoryConcepts.length === 0 && !whyAnswer.theoryPoint && !whyAnswer.subtopicSummary && (
+              <p className={`text-xs leading-relaxed ${dark ? 'text-slate-300' : 'text-slate-700'}`}>
+                Cocokkan pola kata kunci pada Langkah 1 dengan prinsip utama fokus pertanyaan ({whyAnswer.focusLabel}).
+              </p>
+            )}
+          </div>
+
+          {/* Langkah 3: Jadi, Inilah Jawabannya */}
+          <div className="relative space-y-1.5">
+            <span
+              className={`absolute -left-[29px] top-0.5 flex h-4 w-4 items-center justify-center rounded-full text-[9px] font-extrabold ${
+                dark ? 'bg-emerald-500 text-slate-950' : 'bg-emerald-600 text-white'
+              }`}
+            >
+              3
+            </span>
+            <p className={`text-[11px] font-extrabold uppercase tracking-wider flex items-center gap-1 ${dark ? 'text-emerald-300' : 'text-emerald-900'}`}>
+              <Lightbulb className="h-3.5 w-3.5" /> Jadi, Inilah Jawabannya
+            </p>
+            <div
+              className={`rounded-xl border p-3 space-y-1.5 ${
+                dark ? 'border-emerald-700/50 bg-slate-900/90' : 'border-emerald-200 bg-white'
+              }`}
+            >
+              {whyAnswer.isOfficialMultiLine && rationaleLines.length > 0 ? (
+                <div className="space-y-1.5">
+                  {rationaleLines.map((ln, i) => renderFormattedLine(ln, i, dark))}
+                </div>
+              ) : (
+                <p className={`text-xs leading-relaxed ${dark ? 'text-slate-100' : 'text-slate-800'}`}>
+                  {whyAnswer.conclusionText}
+                </p>
+              )}
+
+              {whyAnswer.extraNote && (
+                <p className={`text-xs leading-relaxed pt-1.5 border-t ${dark ? 'border-emerald-800/50 text-emerald-200' : 'border-emerald-200 text-emerald-900'}`}>
+                  {whyAnswer.extraNote}
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* === BAGIAN 2: MENGAPA OPSI LAIN SALAH? === */}
+      {(whyOthersWrong.wrongOptions.length > 0 || whyOthersWrong.pitfalls.length > 0) && (
         <div
-          className={`rounded-2xl border-l-4 border-emerald-500 border p-3.5 space-y-2 ${
-            dark ? 'border-emerald-700/60 bg-emerald-950/20' : 'border-emerald-200 bg-emerald-50/70'
+          className={`rounded-2xl border p-4 space-y-3 ${
+            dark ? 'border-slate-700/80 bg-slate-950/60' : 'border-slate-200 bg-slate-50/90'
           }`}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-xs font-extrabold">
-              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-600 text-[11px] font-bold text-white">
-                3
+            <div className="flex items-center gap-2">
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-rose-600 text-xs font-extrabold text-white">
+                2
               </span>
-              Kenapa Jawabannya {mindflow.step3.answerKey ? `${mindflow.step3.answerKey}` : 'Ini'}?
-            </span>
-            <span
-              className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
-                dark ? 'bg-emerald-900/80 text-emerald-200' : 'bg-emerald-200/80 text-emerald-900'
-              }`}
-            >
-              {mindflow.step3.sourceLabel}
-            </span>
-          </div>
-
-          {mindflow.step3.answerText && (
-            <div
-              className={`rounded-xl px-3 py-2 text-xs font-bold ${
-                dark
-                  ? 'bg-emerald-900/40 text-emerald-200 border border-emerald-700/50'
-                  : 'bg-white text-emerald-900 border border-emerald-200'
-              }`}
-            >
-              Kunci {mindflow.step3.answerKey}: {mindflow.step3.answerText}
+              <h3 className={`text-sm font-extrabold ${dark ? 'text-slate-100' : 'text-slate-900'}`}>
+                Mengapa Opsi Lain Salah?
+              </h3>
             </div>
-          )}
-
-          {mindflow.step3.source === 'official' && rationaleLines.length > 0 ? (
-            <div className="space-y-1.5">
-              {rationaleLines.map((ln, i) => renderFormattedLine(ln, i, dark))}
-            </div>
-          ) : (
-            <p className={`text-xs leading-relaxed ${dark ? 'text-slate-100' : 'text-slate-800'}`}>
-              {mindflow.step3.reasoning}
-            </p>
-          )}
-
-          {mindflow.step3.extraNote && (
-            <p className={`text-xs leading-relaxed pt-1 border-t ${dark ? 'border-emerald-800/50 text-emerald-200' : 'border-emerald-200 text-emerald-900'}`}>
-              {mindflow.step3.extraNote}
-            </p>
-          )}
-        </div>
-
-        {/* STEP 4: Eliminasi Pengecoh & Jebakan Soal */}
-        {(mindflow.step4.chosenWrong || hasOptionRationales || mindflow.step4.pitfalls.length > 0) && (
-          <div
-            className={`rounded-2xl border p-3.5 space-y-2.5 ${
-              dark ? 'border-slate-700/80 bg-slate-950/60' : 'border-slate-200 bg-slate-50/90'
-            }`}
-          >
-            <div className="flex items-center gap-1.5 text-xs font-extrabold">
-              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-rose-600 text-[11px] font-bold text-white">
-                4
-              </span>
-              Eliminasi Pengecoh &amp; Jebakan Soal
-            </div>
-
-            {mindflow.step4.chosenWrong && (
-              <div
-                className={`space-y-2 rounded-xl border p-3 ${
-                  dark ? 'border-rose-500/35 bg-rose-950/25' : 'border-rose-200 bg-rose-50'
+            {whyOthersWrong.wrongOptions.length > 0 && (
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                  dark ? 'bg-slate-800 text-slate-300' : 'bg-slate-200 text-slate-700'
                 }`}
               >
-                <p className={`text-[11px] font-extrabold uppercase tracking-wider ${dark ? 'text-rose-300' : 'text-rose-800'}`}>
-                  Pilihanmu ({mindflow.step4.chosenWrong.letter}) vs Kunci ({q.answer})
-                </p>
-                <div
-                  className={`rounded-lg p-2.5 text-xs leading-relaxed ${
-                    dark ? 'bg-slate-950/70 text-rose-200' : 'bg-white text-rose-900 border border-rose-200'
-                  }`}
-                >
-                  <span className="font-extrabold">Kamu pilih {mindflow.step4.chosenWrong.letter}: </span>
-                  {mindflow.step4.chosenWrong.rationale}
-                </div>
-                <div
-                  className={`rounded-lg p-2.5 text-xs leading-relaxed ${
-                    dark
-                      ? 'bg-emerald-950/50 text-emerald-200 border border-emerald-500/30'
-                      : 'bg-emerald-50 text-emerald-900 border border-emerald-200'
-                  }`}
-                >
-                  <span className="font-extrabold">Kunci benar {q.answer}: </span>
-                  {q.optionRationales?.[q.answer] || q.options[q.answer]}
-                </div>
-              </div>
+                {whyOthersWrong.wrongOptions.length} opsi pengecoh
+              </span>
             )}
+          </div>
 
-            {hasOptionRationales && (
-              <div className="space-y-1.5">
-                <p className={`text-[11px] font-bold uppercase tracking-wider ${dark ? 'text-slate-400' : 'text-slate-600'}`}>
-                  Analisis Opsi A–E
+          {whyOthersWrong.chosenWrong && (
+            <div
+              className={`space-y-2 rounded-xl border p-3 ${
+                dark ? 'border-rose-500/35 bg-rose-950/25' : 'border-rose-200 bg-rose-50'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className={`text-[11px] font-extrabold uppercase tracking-wider ${dark ? 'text-rose-300' : 'text-rose-800'}`}>
+                  Pilihanmu ({whyOthersWrong.chosenWrong.letter}) vs Kunci ({q.answer})
                 </p>
-                {(['A', 'B', 'C', 'D', 'E'] as const)
-                  .filter((l) => q.optionRationales[l])
-                  .map((l) => {
-                    const isKey = q.answer === l;
-                    return (
-                      <div
-                        key={l}
-                        className={`flex items-start gap-2.5 rounded-xl border px-3 py-2 text-xs leading-relaxed ${
-                          isKey
+                <span
+                  className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
+                    dark ? 'bg-rose-900/70 text-rose-200' : 'bg-rose-200/70 text-rose-900'
+                  }`}
+                >
+                  {whyOthersWrong.chosenWrong.sourceLabel}
+                </span>
+              </div>
+              <div
+                className={`rounded-lg p-2.5 text-xs leading-relaxed ${
+                  dark ? 'bg-slate-950/70 text-rose-200' : 'bg-white text-rose-900 border border-rose-200'
+                }`}
+              >
+                <span className="font-extrabold">
+                  Kamu pilih {whyOthersWrong.chosenWrong.letter} ({whyOthersWrong.chosenWrong.text}):{' '}
+                </span>
+                {whyOthersWrong.chosenWrong.rationale}
+              </div>
+              <div
+                className={`rounded-lg p-2.5 text-xs leading-relaxed ${
+                  dark
+                    ? 'bg-emerald-950/50 text-emerald-200 border border-emerald-500/30'
+                    : 'bg-emerald-50 text-emerald-900 border border-emerald-200'
+                }`}
+              >
+                <span className="font-extrabold">Kunci benar {q.answer}: </span>
+                {q.optionRationales?.[q.answer] || q.options[q.answer]}
+              </div>
+            </div>
+          )}
+
+          {remainingWrongOptions.length > 0 && (
+            <div className="space-y-1.5">
+              {remainingWrongOptions.map((w) => (
+                <div
+                  key={w.letter}
+                  className={`flex items-start gap-2.5 rounded-xl border px-3 py-2.5 text-xs leading-relaxed ${
+                    dark ? 'border-slate-800 bg-slate-900/80 text-slate-300' : 'border-slate-200 bg-white text-slate-800'
+                  }`}
+                >
+                  <span
+                    className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[10px] font-extrabold ${
+                      dark ? 'bg-slate-700 text-slate-200' : 'bg-slate-200 text-slate-800'
+                    }`}
+                  >
+                    {w.letter}
+                  </span>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <span className={`font-bold ${dark ? 'text-slate-100' : 'text-slate-900'}`}>{w.text}</span>
+                      <span
+                        className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                          w.sourceLabel === 'Pembahasan Resmi'
                             ? dark
-                              ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-100'
-                              : 'border-emerald-400 bg-emerald-50 text-emerald-950'
-                            : dark
-                              ? 'border-slate-800 bg-slate-900/80 text-slate-300'
-                              : 'border-slate-200 bg-white text-slate-800'
+                              ? 'bg-cyan-950 text-cyan-300'
+                              : 'bg-cyan-50 text-cyan-800'
+                            : w.sourceLabel === 'Konsep Pembeda' || w.sourceLabel === 'Tabel Klasifikasi'
+                              ? dark
+                                ? 'bg-indigo-950 text-indigo-300'
+                                : 'bg-indigo-50 text-indigo-800'
+                              : dark
+                                ? 'bg-slate-800 text-slate-400'
+                                : 'bg-slate-100 text-slate-600'
                         }`}
                       >
-                        <span
-                          className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[10px] font-extrabold ${
-                            isKey
-                              ? 'bg-emerald-600 text-white'
-                              : dark
-                                ? 'bg-slate-700 text-slate-200'
-                                : 'bg-slate-200 text-slate-800'
-                          }`}
-                        >
-                          {l}
-                        </span>
-                        <p className="flex-1">{q.optionRationales[l]}</p>
-                      </div>
-                    );
-                  })}
-              </div>
-            )}
-
-            {mindflow.step4.pitfalls.length > 0 && (
-              <div
-                className={`rounded-xl border p-3 space-y-1 text-xs leading-relaxed ${
-                  dark
-                    ? 'border-amber-600/40 bg-amber-950/30 text-amber-100'
-                    : 'border-amber-300 bg-amber-50 text-amber-950'
-                }`}
-              >
-                <div className={`text-[11px] font-extrabold uppercase tracking-wider flex items-center gap-1 ${dark ? 'text-amber-300' : 'text-amber-800'}`}>
-                  <AlertTriangle className="h-3.5 w-3.5" />
-                  Jebakan Soal UKMPPD
+                        {w.sourceLabel}
+                      </span>
+                    </div>
+                    <p className={dark ? 'text-slate-300' : 'text-slate-700'}>{w.rationale}</p>
+                  </div>
                 </div>
-                <ul className="list-disc pl-4 space-y-1">
-                  {mindflow.step4.pitfalls.map((pf, i) => (
-                    <li key={i}>{pf}</li>
-                  ))}
-                </ul>
+              ))}
+            </div>
+          )}
+
+          {whyOthersWrong.pitfalls.length > 0 && (
+            <div
+              className={`rounded-xl border p-3 space-y-1 text-xs leading-relaxed ${
+                dark
+                  ? 'border-amber-600/40 bg-amber-950/30 text-amber-100'
+                  : 'border-amber-300 bg-amber-50 text-amber-950'
+              }`}
+            >
+              <div className={`text-[11px] font-extrabold uppercase tracking-wider flex items-center gap-1 ${dark ? 'text-amber-300' : 'text-amber-800'}`}>
+                <AlertTriangle className="h-3.5 w-3.5" />
+                Jebakan Soal UKMPPD
               </div>
-            )}
-          </div>
-        )}
-      </div>
+              <ul className="list-disc pl-4 space-y-1">
+                {whyOthersWrong.pitfalls.map((pf, i) => (
+                  <li key={i}>{pf}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* === SUMBER BELAJAR TERKAIT (KLIK UNTUK PELAJARI) === */}
-      {(mindflow.step2.concepts.length > 0 ||
+      {(whyAnswer.theoryConcepts.length > 0 ||
         allRelatedSubtopics.length > 0 ||
         topic ||
         visualImages.length > 0 ||
@@ -642,7 +699,7 @@ export function PembahasanCard({
             Sumber Belajar Terkait (Klik untuk Pelajari)
           </p>
           <div className="flex flex-wrap gap-1.5">
-            {mindflow.step2.concepts.map((c) =>
+            {whyAnswer.theoryConcepts.map((c) =>
               onOpenResource ? (
                 <button
                   key={`chip-cls-${c.card.id}`}
@@ -651,7 +708,7 @@ export function PembahasanCard({
                     onOpenResource({
                       kind: 'classification',
                       card: c.card,
-                      highlightAnswer: mindflow.step3.answerText,
+                      highlightAnswer: whyAnswer.answerText,
                       relatedSubtopics: allRelatedSubtopics,
                     })
                   }

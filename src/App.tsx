@@ -85,6 +85,7 @@ export default function App() {
   const progressRef = useRef(progress);
   const syncingFeedbackRef = useRef(false);
   const lastAutoSyncKeyRef = useRef('');
+  const deepLinkHandledRef = useRef(false);
 
   useEffect(() => {
     sessionRef.current = session;
@@ -247,6 +248,59 @@ export default function App() {
       localStorage.setItem(SEEN_VERSION_KEY, APP_VERSION);
     }
   }, [unlocked]);
+
+  useEffect(() => {
+    if (!unlocked || !manifest || deepLinkHandledRef.current) return;
+    const raw = new URLSearchParams(window.location.search).get('q');
+    if (!raw) return;
+    const ids = Array.from(
+      new Set(
+        raw
+          .split(',')
+          .map((s) => s.trim())
+          .filter((s) => /^Q-[a-f0-9]+$/i.test(s))
+      )
+    );
+    if (ids.length === 0) {
+      deepLinkHandledRef.current = true;
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingQuiz(true);
+    loadAllQuestions(
+      manifest.specialties.map((s) => s.id),
+      true
+    )
+      .then((allQ) => {
+        if (cancelled) return;
+        deepLinkHandledRef.current = true;
+        const byId = new Map(allQ.map((q) => [q.id, q]));
+        const found = ids
+          .map((id) => byId.get(id))
+          .filter((item): item is NonNullable<typeof item> => Boolean(item));
+        if (found.length > 0) {
+          setSession({
+            title: `Tinjau Soal (${found.length})`,
+            subtitle: found.map((q) => q.id).slice(0, 3).join(' • '),
+            questions: found,
+            mode: 'practice',
+            activeRecallFirst: false,
+          });
+        }
+        window.history.replaceState(
+          window.history.state,
+          '',
+          `${window.location.pathname}${window.location.hash}`
+        );
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingQuiz(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [unlocked, manifest]);
 
   useEffect(() => {
     if (!isNativeApp()) return;
