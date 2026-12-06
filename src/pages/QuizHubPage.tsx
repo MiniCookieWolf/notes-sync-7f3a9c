@@ -25,6 +25,15 @@ interface QuizHubPageProps {
 
 const SOURCE_FILTERS = [
   { id: 'all', label: 'Semua Sumber' },
+  { id: 'provider:FDI', label: 'Penyedia: FDI' },
+  { id: 'provider:Mediko', label: 'Penyedia: Mediko' },
+  { id: 'provider:Medsense', label: 'Penyedia: Medsense' },
+  { id: 'provider:UKDI Corner', label: 'Penyedia: UKDI Corner' },
+  { id: 'provider:Sejawat', label: 'Penyedia: Sejawat' },
+  { id: 'provider:SOS', label: 'Penyedia: SOS' },
+  { id: 'provider:LMS', label: 'Penyedia: LMS' },
+  { id: 'recall', label: 'Recall UKNPDPD' },
+  { id: 'try_out', label: 'Try Out FDI' },
   { id: 'fast_uc', label: 'Fast UC 2026' },
   { id: 'post_test', label: 'Post Test' },
   { id: 'pre_test', label: 'Pre Test' },

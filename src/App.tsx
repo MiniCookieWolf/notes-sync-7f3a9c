@@ -258,7 +258,7 @@ export default function App() {
         raw
           .split(',')
           .map((s) => s.trim())
-          .filter((s) => /^Q-[a-f0-9]+$/i.test(s))
+          .filter((s) => /^[A-Z0-9][A-Z0-9_-]{3,40}$/i.test(s))
       )
     );
     if (ids.length === 0) {
@@ -268,16 +268,25 @@ export default function App() {
 
     let cancelled = false;
     setLoadingQuiz(true);
-    loadAllQuestions(
-      manifest.specialties.map((s) => s.id),
-      true
-    )
-      .then((allQ) => {
+    Promise.all([
+      loadAllQuestions(
+        manifest.specialties.map((s) => s.id),
+        true
+      ),
+      loadIdMap().catch(() => null),
+    ])
+      .then(([allQ, idMap]) => {
         if (cancelled) return;
         deepLinkHandledRef.current = true;
         const byId = new Map(allQ.map((q) => [q.id, q]));
+        const qAliases = idMap?.aliases?.q || {};
         const found = ids
-          .map((id) => byId.get(id))
+          .map((id) => {
+            const direct = byId.get(id);
+            if (direct) return direct;
+            const resolved = qAliases[id];
+            return resolved ? byId.get(resolved) : undefined;
+          })
           .filter((item): item is NonNullable<typeof item> => Boolean(item));
         if (found.length > 0) {
           setSession({
@@ -645,9 +654,16 @@ export default function App() {
         Boolean(progress.settings.includeExtra2025)
       );
       let pool = qs;
+      let filterLabel = opts.categoryFilter;
       if (opts.categoryFilter === 'extra_2025') {
         const filtered = qs.filter((q) => q.sourceYear === 2025);
         if (filtered.length > 0) pool = filtered;
+        filterLabel = 'Extra Materi 2025';
+      } else if (opts.categoryFilter.startsWith('provider:')) {
+        const provName = opts.categoryFilter.slice('provider:'.length);
+        const filtered = qs.filter((q) => (q.sourceProvider || 'Mediko') === provName);
+        if (filtered.length > 0) pool = filtered;
+        filterLabel = `Penyedia: ${provName}`;
       } else if (opts.categoryFilter !== 'all') {
         const filtered = qs.filter((q) => q.sourceCategory === opts.categoryFilter);
         if (filtered.length > 0) pool = filtered;
@@ -660,7 +676,7 @@ export default function App() {
       const specName = manifest.specialties.find((s) => s.id === opts.specialtyId)?.shortName || opts.specialtyId;
       setSession({
         title: `Bidang ${specName}`,
-        subtitle: opts.categoryFilter,
+        subtitle: filterLabel,
         questions: picked,
         mode: 'practice',
         activeRecallFirst: opts.activeRecall,

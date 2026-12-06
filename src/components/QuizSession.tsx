@@ -16,6 +16,7 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import { loadClassifications, loadSpecialtyMaterials, loadSpecialtyTopics } from '../lib/dataLoader';
+import { isKeyUncertain } from '../lib/mindflow';
 import { triggerHaptic } from '../lib/motivation';
 import type { SRSRating } from '../lib/srs';
 import type {
@@ -244,6 +245,8 @@ export function QuizSession({
   const isBookmarked = progress.bookmarks.includes(q.id);
   const specMeta = specMap[q.specialty];
   const imgUrl = q.image ? `${import.meta.env.BASE_URL}${q.image.replace(/^\/+/, '')}` : null;
+  const keyUncertain = isKeyUncertain(q);
+  const isOcr = Boolean((q.flags || []).includes('teks_ocr'));
 
   const fmtSec = (s: number) => {
     const h = Math.floor(s / 3600);
@@ -267,7 +270,7 @@ export function QuizSession({
       setSnapshotByIdx((prev) => ({ ...prev, [idx]: preSnap }));
       setRevealedByIdx((prev) => ({ ...prev, [idx]: true }));
 
-      if (q.answerVerified) {
+      if (!keyUncertain) {
         const correct = letter === q.answer;
         triggerHaptic(progress.settings.haptics, correct ? 15 : [25, 40, 25]);
         setCombo((c) => (correct ? c + 1 : 0));
@@ -277,7 +280,7 @@ export function QuizSession({
         setRecordedByIdx((prev) => ({ ...prev, [idx]: true }));
         onRecordAnswer(q.id, q.specialty, correct, autoRating, elapsed);
       } else {
-        // BUG-S03: Unverified questions (e.g. Jawara/UKOMNAS without key) await user self-grading
+        // Uncertain or unverified key awaits user self-grading
         triggerHaptic(progress.settings.haptics, 10);
       }
     } else {
@@ -289,7 +292,7 @@ export function QuizSession({
   };
 
   const handleManualRating = (rating: SRSRating) => {
-    const correct = q.answerVerified ? chosen === q.answer : rating !== 'again';
+    const correct = !keyUncertain ? chosen === q.answer : rating !== 'again';
     const alreadyRecorded = Boolean(recordedByIdx[idx]);
     setRatedByIdx((prev) => ({ ...prev, [idx]: rating }));
     triggerHaptic(progress.settings.haptics, 12);
@@ -317,7 +320,7 @@ export function QuizSession({
       const perSpec: Record<string, { t: number; c: number }> = {};
       const recordedAnswers: Array<{ questionId: string; specialty: string; isCorrect: boolean }> = [];
       questions.forEach((item, i) => {
-        if (!item.answerVerified) return;
+        if (isKeyUncertain(item)) return;
         const sel = selectedByIdx[i];
         const ok = sel === item.answer;
         recordedAnswers.push({ questionId: item.id, specialty: item.specialty, isCorrect: ok });
@@ -350,7 +353,7 @@ export function QuizSession({
 
     setCbtSubmitted(true);
     questions.forEach((item, i) => {
-      if (!item.answerVerified) return;
+      if (isKeyUncertain(item)) return;
       const sel = selectedByIdx[i];
       if (!sel) return;
       const ok = sel === item.answer;
@@ -363,7 +366,7 @@ export function QuizSession({
     let answered = 0;
     let correct = 0;
     questions.forEach((item, i) => {
-      if (!item.answerVerified) return;
+      if (isKeyUncertain(item)) return;
       const sel = selectedByIdx[i];
       if (!sel) return;
       answered += 1;
@@ -383,7 +386,7 @@ export function QuizSession({
     let ok = 0;
     const perSpec: Record<string, { t: number; c: number }> = {};
     questions.forEach((item, i) => {
-      if (!item.answerVerified) return;
+      if (isKeyUncertain(item)) return;
       total += 1;
       const good = selectedByIdx[i] === item.answer;
       if (good) ok += 1;
@@ -548,6 +551,15 @@ export function QuizSession({
             >
               {specMeta?.shortName || q.specialty}
             </span>
+            {q.sourceProvider && (
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                  dark ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/30' : 'bg-indigo-50 text-indigo-800 border border-indigo-200'
+                }`}
+              >
+                {q.sourceProvider}
+              </span>
+            )}
             <span
               className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
                 dark ? 'bg-slate-800/70 text-slate-300' : 'bg-slate-200 text-slate-700'
@@ -555,9 +567,31 @@ export function QuizSession({
             >
               {q.sourceBatch} • {q.sourceCategory.replace('_', ' ')}
             </span>
-            {!q.answerVerified && (
-              <span className="rounded-full bg-amber-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-amber-400">
-                Mode Review TO
+            {q.asalSoal && (
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                  dark ? 'bg-cyan-500/15 text-cyan-300' : 'bg-cyan-50 text-cyan-800 border border-cyan-200'
+                }`}
+              >
+                {q.asalSoal}
+              </span>
+            )}
+            {isOcr && (
+              <span
+                className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                  dark ? 'bg-slate-800 text-slate-300 border border-slate-700' : 'bg-slate-100 text-slate-700 border border-slate-300'
+                }`}
+              >
+                Teks OCR
+              </span>
+            )}
+            {keyUncertain && (
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                  dark ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30' : 'bg-amber-50 text-amber-900 border border-amber-300'
+                }`}
+              >
+                ⚠️ Kunci belum pasti
               </span>
             )}
           </div>
@@ -683,16 +717,24 @@ export function QuizSession({
               .filter((k) => q.options[k])
               .map((letter) => {
                 const isSelected = chosen === letter;
-                const isAnswer = q.answerVerified && q.answer === letter;
+                const isAnswer = !keyUncertain && q.answer === letter;
                 let style = dark
                   ? 'border-slate-800 bg-slate-900 hover:border-slate-700'
                   : 'border-slate-200 bg-white hover:border-slate-300';
 
                 if (isRevealed) {
                   if (isAnswer) {
-                    style = 'border-emerald-500 bg-emerald-500/15 text-emerald-300';
-                  } else if (isSelected && q.answerVerified && !isAnswer) {
-                    style = 'border-rose-500 bg-rose-500/15 text-rose-300';
+                    style = dark
+                      ? 'border-emerald-500 bg-emerald-500/15 text-emerald-300'
+                      : 'border-emerald-500 bg-emerald-50 text-emerald-950';
+                  } else if (isSelected && !keyUncertain && !isAnswer) {
+                    style = dark
+                      ? 'border-rose-500 bg-rose-500/15 text-rose-300'
+                      : 'border-rose-500 bg-rose-50 text-rose-950';
+                  } else if (isSelected && keyUncertain) {
+                    style = dark
+                      ? 'border-amber-500/60 bg-amber-500/10 text-amber-100'
+                      : 'border-amber-400 bg-amber-50 text-amber-950';
                   } else {
                     style = dark ? 'border-slate-800/60 bg-slate-900/50 opacity-75' : 'border-slate-200 bg-slate-50 opacity-75';
                   }
@@ -710,7 +752,7 @@ export function QuizSession({
                       className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-extrabold ${
                         isRevealed && isAnswer
                           ? 'bg-emerald-500 text-white'
-                          : isRevealed && isSelected && q.answerVerified && !isAnswer
+                          : isRevealed && isSelected && !keyUncertain && !isAnswer
                           ? 'bg-rose-500 text-white'
                           : isSelected
                           ? 'bg-cyan-500 text-white'
@@ -723,7 +765,7 @@ export function QuizSession({
                     </span>
                     <span className={`flex-1 leading-snug ${progress.settings.fontSize === 'large' ? 'text-[15px]' : 'text-sm'}`}>{q.options[letter]}</span>
                     {isRevealed && isAnswer && <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-400 mt-0.5" />}
-                    {isRevealed && isSelected && q.answerVerified && !isAnswer && (
+                    {isRevealed && isSelected && !keyUncertain && !isAnswer && (
                       <XCircle className="h-5 w-5 shrink-0 text-rose-400 mt-0.5" />
                     )}
                   </button>

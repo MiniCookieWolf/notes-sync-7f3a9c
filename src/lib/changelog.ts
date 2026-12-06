@@ -14,6 +14,29 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '2.0.0',
+    date: '2026-12-06',
+    title: 'Ekspansi Bank Soal 24.178 Soal (8 Penyedia), Format Pembahasan 7 Seksi & Proteksi Kunci Tidak Pasti',
+    changes: [
+      {
+        type: 'data',
+        text: 'Mengimpor dan mendeduplikasi bank soal REPACK Drive CBT TO 2026 AI-Optimized hingga 24.178 soal unik (22.957 bank utama 2026 + 1.221 Extra 2025; 20.987 berkunci terverifikasi) lintas 8 penyedia (Mediko 10.351, FDI 6.361, UKDI Corner 3.011, Medsense 1.799, Lain-lain 795, LMS 251, SOS 238, Sejawat 151) dengan 9.758 ID legacy terjaga 100% dan 17.867 pemetaan alias ID.',
+      },
+      {
+        type: 'fitur',
+        text: 'Menata ulang PembahasanCard sesuai spesifikasi 00_FORMAT_SOAL_DAN_PEMBAHASAN.md menjadi 7 seksi baku (1. Jawaban ✅ / ⚠️ Kunci belum pasti, 2. 🔑 Clue di soal, 3. 📌 Pembahasan + Tabel Klasifikasi & Materi yang dapat diklik, 4. 🙅🏻‍♀️ Evaluasi seluruh opsi A–E, 5. 🖼️ Galeri Gambar teori dengan zoom pada 10.823 soal, 6. 🎬 Pemutar YouTube click-to-play facade + Buka di YouTube, 7. 📚 Referensi) tanpa mengarang clue maupun alasan opsi di browser.',
+      },
+      {
+        type: 'fitur',
+        text: 'Menambahkan filter penyedia soal di Bank Soal (FDI, Mediko, Medsense, UKDI Corner, Sejawat, SOS, LMS, Recall UKNPDPD, Try Out FDI), badge penyedia/recall/Teks OCR/⚠️ Kunci belum pasti di sesi kuis, serta dukungan deep-link ?q= untuk seluruh format ID lintas penyedia.',
+      },
+      {
+        type: 'pipeline',
+        text: 'Menambahkan 02b_import_ai_optimized.py (deteksi kontradiksi kunci vs materi, pembersihan boilerplate/OCR, optimasi JPEG qimg_ai & eimg_ai), proteksi T11 (kunci bermasalah tidak diklaim benar) & T12 (0 gambar teori rusak) di qa_report.py, serta 06_generate_structured_explanations.py untuk generator LLM offline §5.',
+      },
+    ],
+  },
+  {
     version: '1.12.0',
     date: '2026-12-05',
     title: 'Pembahasan Sekuensial ("Mengapa Jawabannya Ini?" di Awal) & Audit Klasifikasi',

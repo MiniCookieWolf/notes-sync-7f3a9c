@@ -76,7 +76,7 @@ export default defineConfig({
           },
           {
             urlPattern: ({ url }) =>
-              url.pathname.includes('/assets/qimg/') || url.pathname.includes('/assets/eimg/'),
+              url.pathname.includes('/assets/qimg') || url.pathname.includes('/assets/eimg'),
             handler: 'CacheFirst',
             options: {
               cacheName: 'studypro-images-cache-v2',

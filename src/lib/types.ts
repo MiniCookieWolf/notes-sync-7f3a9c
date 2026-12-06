@@ -26,6 +26,15 @@ export interface TopicDetail {
   sourceFile: string;
 }
 
+export interface TheoryImage {
+  src: string;
+  caption: string;
+  source: string;
+  skdi?: string;
+  width?: number;
+  height?: number;
+}
+
 export interface Question {
   id: string;
   specialty: string;
@@ -34,17 +43,27 @@ export interface Question {
   sourceYear?: number;
   sourceFile: string;
   sourcePath?: string;
+  sourceProvider?: string;
+  keyBasis?: string;
+  asalSoal?: string;
+  flags?: string[];
   qNum?: number | null;
   stem: string;
   options: Record<string, string>;
   answer: string;
   answerVerified: boolean;
   rationale: string;
+  clues?: string[];
+  explanationParagraphs?: string[];
   optionRationales: Record<string, string>;
   materiSummary: string;
   materiSections?: MateriSection[];
   mnemonics?: string[];
   explanationImages?: string[];
+  theoryImages?: TheoryImage[];
+  references?: string[];
+  explanationOrigin?: 'sumber' | 'ai' | 'campuran';
+  explanationVerified?: boolean;
   topicId?: string;
   classificationIds?: string[];
   studySubtopicId?: string;
@@ -112,6 +131,9 @@ export interface ManifestData {
   studyLinkedQuestions?: number;
   enrichedReasoningQuestions?: number;
   distractorHintsQuestions?: number;
+  theoryImagesQuestions?: number;
+  aiOptimizedQuestions?: number;
+  providers?: Record<string, number>;
   totalClassifications?: number;
   totalStudyTopics?: number;
   totalStudySubtopics?: number;
