@@ -63,7 +63,7 @@ export default defineConfig({
             urlPattern: ({ url }) => url.pathname.includes('/data/'),
             handler: 'NetworkFirst',
             options: {
-              cacheName: 'studypro-data-cache-v3',
+              cacheName: 'studypro-data-cache-v4',
               networkTimeoutSeconds: 4,
               expiration: {
                 maxEntries: 180,
@@ -81,7 +81,7 @@ export default defineConfig({
             options: {
               cacheName: 'studypro-images-cache-v2',
               expiration: {
-                maxEntries: 2500,
+                maxEntries: 15000,
                 maxAgeSeconds: 60 * 60 * 24 * 365
               },
               cacheableResponse: {

@@ -52,7 +52,8 @@ interface QuizSessionProps {
     specialty: string,
     isCorrect: boolean,
     rating: SRSRating,
-    prevSnapshot?: SRSRecord
+    prevSnapshot?: SRSRecord,
+    prevCorrect?: boolean
   ) => void;
   onToggleBookmark: (questionId: string) => void;
   onSaveNote: (questionId: string, note: string) => void;
@@ -110,9 +111,11 @@ export function QuizSession({
   const [showExitConfirm, setShowExitConfirm] = useState(false);
   const [zoomImage, setZoomImage] = useState<string | null>(null);
   const [ratedByIdx, setRatedByIdx] = useState<Record<number, SRSRating>>({});
+  const [initialCorrectByIdx, setInitialCorrectByIdx] = useState<Record<number, boolean>>({});
   const [snapshotByIdx, setSnapshotByIdx] = useState<Record<number, SRSRecord | undefined>>({});
   const [recordedByIdx, setRecordedByIdx] = useState<Record<number, boolean>>({});
   const [cbtSubmitted, setCbtSubmitted] = useState(false);
+  const [timeUp, setTimeUp] = useState(false);
   const [entranceNotice, setEntranceNotice] = useState('');
   const [secondsLeft, setSecondsLeft] = useState(config.timeLimitSec || 0);
   const [questionStartMs, setQuestionStartMs] = useState(Date.now());
@@ -220,7 +223,7 @@ export function QuizSession({
       setSecondsLeft((s) => {
         if (s <= 1) {
           clearInterval(id);
-          setCbtSubmitted(true);
+          setTimeUp(true);
           return 0;
         }
         return s - 1;
@@ -228,6 +231,82 @@ export function QuizSession({
     }, 1000);
     return () => clearInterval(id);
   }, [config.mode, config.timeLimitSec, cbtSubmitted]);
+
+  // B02: Auto-record answered CBT questions when countdown hits zero
+  useEffect(() => {
+    if (!timeUp || cbtSubmitted) return;
+    setCbtSubmitted(true);
+    if (config.isEntranceTest) {
+      const perSpec: Record<string, { t: number; c: number }> = {};
+      const recordedAnswers: Array<{ questionId: string; specialty: string; isCorrect: boolean }> = [];
+      questions.forEach((item, i) => {
+        if (isKeyUncertain(item)) return;
+        const sel = selectedByIdx[i];
+        if (!sel) return;
+        const ok = sel === item.answer;
+        recordedAnswers.push({ questionId: item.id, specialty: item.specialty, isCorrect: ok });
+        if (!perSpec[item.specialty]) perSpec[item.specialty] = { t: 0, c: 0 };
+        perSpec[item.specialty].t += 1;
+        if (ok) perSpec[item.specialty].c += 1;
+      });
+      const baselineBySpecialty: Record<string, number> = {};
+      let weightSum = 0;
+      let totalWeight = 0;
+      for (const [specId, st] of Object.entries(perSpec)) {
+        const pct = st.t > 0 ? Math.round((st.c / st.t) * 100) : 0;
+        baselineBySpecialty[specId] = pct;
+        const w = specMap[specId]?.weight || 1;
+        weightSum += pct * w;
+        totalWeight += w;
+      }
+      const baselineAccuracy = totalWeight > 0 ? Math.round(weightSum / totalWeight) : 0;
+      onCompleteEntranceTest?.({ answers: recordedAnswers, baselineAccuracy, baselineBySpecialty });
+      return;
+    }
+    questions.forEach((item, i) => {
+      if (isKeyUncertain(item)) return;
+      const sel = selectedByIdx[i];
+      if (!sel) return;
+      const ok = sel === item.answer;
+      onRecordAnswer(item.id, item.specialty, ok, ok ? 'good' : 'again', 45);
+    });
+  }, [
+    timeUp,
+    cbtSubmitted,
+    config.isEntranceTest,
+    questions,
+    selectedByIdx,
+    specMap,
+    onCompleteEntranceTest,
+    onRecordAnswer,
+  ]);
+
+  // B08: CBT Result Summary Banner (must precede early return so hook count is invariant)
+  const cbtScore = useMemo(() => {
+    if (!cbtSubmitted) return null;
+    let total = 0;
+    let ok = 0;
+    const perSpec: Record<string, { t: number; c: number }> = {};
+    questions.forEach((item, i) => {
+      if (isKeyUncertain(item)) return;
+      total += 1;
+      const good = selectedByIdx[i] === item.answer;
+      if (good) ok += 1;
+      if (!perSpec[item.specialty]) perSpec[item.specialty] = { t: 0, c: 0 };
+      perSpec[item.specialty].t += 1;
+      if (good) perSpec[item.specialty].c += 1;
+    });
+    let weightedSum = 0;
+    let totalWeight = 0;
+    for (const [specId, st] of Object.entries(perSpec)) {
+      const pctSpec = st.t > 0 ? Math.round((st.c / st.t) * 100) : 0;
+      const w = specMap[specId]?.weight || 1;
+      weightedSum += pctSpec * w;
+      totalWeight += w;
+    }
+    const weightedPct = totalWeight > 0 ? Math.round(weightedSum / totalWeight) : 0;
+    return { total, ok, pct: total ? Math.round((ok / total) * 100) : 0, weightedPct, perSpec };
+  }, [cbtSubmitted, questions, selectedByIdx, specMap]);
 
   if (!q) {
     return (
@@ -277,6 +356,7 @@ export function QuizSession({
         const elapsed = Math.max(5, Math.min(180, Math.round((Date.now() - questionStartMs) / 1000)));
         const autoRating: SRSRating = correct ? 'good' : 'again';
         setRatedByIdx((prev) => ({ ...prev, [idx]: autoRating }));
+        setInitialCorrectByIdx((prev) => ({ ...prev, [idx]: correct }));
         setRecordedByIdx((prev) => ({ ...prev, [idx]: true }));
         onRecordAnswer(q.id, q.specialty, correct, autoRating, elapsed);
       } else {
@@ -294,10 +374,12 @@ export function QuizSession({
   const handleManualRating = (rating: SRSRating) => {
     const correct = !keyUncertain ? chosen === q.answer : rating !== 'again';
     const alreadyRecorded = Boolean(recordedByIdx[idx]);
+    const prevCorrect = initialCorrectByIdx[idx];
     setRatedByIdx((prev) => ({ ...prev, [idx]: rating }));
+    setInitialCorrectByIdx((prev) => ({ ...prev, [idx]: correct }));
     triggerHaptic(progress.settings.haptics, 12);
     if (alreadyRecorded && onAdjustSrsRating) {
-      onAdjustSrsRating(q.id, q.specialty, correct, rating, snapshotByIdx[idx]);
+      onAdjustSrsRating(q.id, q.specialty, correct, rating, snapshotByIdx[idx], prevCorrect);
     } else {
       setRecordedByIdx((prev) => ({ ...prev, [idx]: true }));
       const elapsed = Math.max(5, Math.min(180, Math.round((Date.now() - questionStartMs) / 1000)));
@@ -378,33 +460,6 @@ export function QuizSession({
     });
     onExit({ answered, correct, bySpec });
   };
-
-  // CBT Result Summary Banner
-  const cbtScore = useMemo(() => {
-    if (!cbtSubmitted) return null;
-    let total = 0;
-    let ok = 0;
-    const perSpec: Record<string, { t: number; c: number }> = {};
-    questions.forEach((item, i) => {
-      if (isKeyUncertain(item)) return;
-      total += 1;
-      const good = selectedByIdx[i] === item.answer;
-      if (good) ok += 1;
-      if (!perSpec[item.specialty]) perSpec[item.specialty] = { t: 0, c: 0 };
-      perSpec[item.specialty].t += 1;
-      if (good) perSpec[item.specialty].c += 1;
-    });
-    let weightedSum = 0;
-    let totalWeight = 0;
-    for (const [specId, st] of Object.entries(perSpec)) {
-      const pctSpec = st.t > 0 ? Math.round((st.c / st.t) * 100) : 0;
-      const w = specMap[specId]?.weight || 1;
-      weightedSum += pctSpec * w;
-      totalWeight += w;
-    }
-    const weightedPct = totalWeight > 0 ? Math.round(weightedSum / totalWeight) : 0;
-    return { total, ok, pct: total ? Math.round((ok / total) * 100) : 0, weightedPct, perSpec };
-  }, [cbtSubmitted, questions, selectedByIdx, specMap]);
 
   return (
     <div className={`min-h-screen pb-28 ${dark ? 'bg-slate-950 text-slate-100' : 'bg-slate-50 text-slate-900'}`}>

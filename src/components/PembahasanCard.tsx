@@ -167,6 +167,27 @@ function startsNewItem(line: string): boolean {
   return false;
 }
 
+function normalizeBulletLines(text: string): string[] {
+  const raw = (text || '').split('\n').map((l) => l.trim());
+  const out: string[] = [];
+  let pendingBullet = false;
+  for (const line of raw) {
+    if (!line) continue;
+    if (/^[•●▪◦■‣]+$/.test(line)) {
+      pendingBullet = true;
+      continue;
+    }
+    const clean = line.replace(/^[●▪◦■‣]\s*/, '• ');
+    if (pendingBullet) {
+      out.push(clean.startsWith('•') ? clean : `• ${clean}`);
+      pendingBullet = false;
+    } else {
+      out.push(clean);
+    }
+  }
+  return out;
+}
+
 function mergeWrappedLines(rawLines: string[]): string[] {
   const out: string[] = [];
   for (const raw of rawLines) {
@@ -226,12 +247,7 @@ export function PembahasanCard({
   const isCorrect = !whyAnswer.keyUncertain ? chosen === q.answer : rated !== 'again';
   const srsPreview = previewSRSIntervals(srsSnapshot, q.id, q.specialty, isCorrect);
 
-  const rationaleLines = mergeWrappedLines(
-    (q.rationale || '')
-      .split('\n')
-      .map((l) => l.trim())
-      .filter(Boolean)
-  );
+  const rationaleLines = mergeWrappedLines(normalizeBulletLines(q.rationale || ''));
 
   const shownClassHeadings = new Set(whyAnswer.theoryConcepts.map((c) => c.card.heading.toLowerCase()));
   const extraSlideSections = (q.materiSections || [])
@@ -511,10 +527,10 @@ export function PembahasanCard({
                     key={pIdx}
                     className={
                       isSummaryPara
-                        ? `rounded-xl border p-2.5 font-medium ${
+                        ? `whitespace-pre-line rounded-xl border p-2.5 font-medium ${
                             dark ? 'border-emerald-700/50 bg-emerald-950/30 text-emerald-100' : 'border-emerald-200 bg-emerald-50/80 text-emerald-950'
                           }`
-                        : undefined
+                        : 'whitespace-pre-line'
                     }
                   >
                     {renderInlineMarkdown(para)}

@@ -1,4 +1,5 @@
 import type { StudyPlanConfig, UserProgress } from './types';
+import { APP_VERSION } from './updater';
 
 const STORAGE_KEY = 'ukmppd_active_mastery_v1';
 const LAST_BACKUP_KEY = 'studypro_last_backup_v1';
@@ -128,12 +129,21 @@ export function loadProgress(): UserProgress {
   }
 }
 
-export function saveProgress(progress: UserProgress): void {
+export function saveProgress(progress: UserProgress): boolean {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(progress));
+    return true;
   } catch {
-    // ignore storage quota errors gracefully
+    return false;
   }
+}
+
+export function nextStreak(lastStudyDate: string, currentStreak: number, today: string): number {
+  if (!lastStudyDate) return 1;
+  const diff = daysBetweenISO(lastStudyDate, today);
+  if (diff <= 0) return Math.max(1, currentStreak);
+  if (diff === 1) return Math.max(1, currentStreak) + 1;
+  return 1;
 }
 
 export function buildBackupFilename(progress: UserProgress): string {
@@ -149,7 +159,7 @@ export function buildBackupFilename(progress: UserProgress): string {
 export function exportProgressJSON(progress: UserProgress): string {
   return JSON.stringify(
     {
-      version: '2.0.0',
+      version: APP_VERSION,
       exportedAt: new Date().toISOString(),
       userName: progress.settings.userName || 'Dokter Pejuang',
       data: progress,

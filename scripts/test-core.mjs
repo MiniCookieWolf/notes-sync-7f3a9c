@@ -1,0 +1,242 @@
+import { register } from 'node:module';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+// Resolve extensionless relative TS imports (Vite convention) under Node --experimental-strip-types
+const loaderCode = `
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
+export async function resolve(specifier, context, nextResolve) {
+  if (specifier.startsWith('.')) {
+    try {
+      return await nextResolve(specifier, context);
+    } catch (err) {
+      if (err && err.code === 'ERR_MODULE_NOT_FOUND') {
+        for (const ext of ['.ts', '.tsx']) {
+          const cand = new URL(specifier + ext, context.parentURL);
+          if (fs.existsSync(fileURLToPath(cand))) {
+            return nextResolve(cand.href, context);
+          }
+        }
+      }
+      throw err;
+    }
+  }
+  return nextResolve(specifier, context);
+}
+`;
+register('data:text/javascript,' + encodeURIComponent(loaderCode));
+
+// Install minimal localStorage polyfill before importing storage/srs helpers
+const memStore = new Map();
+let throwOnSet = false;
+globalThis.localStorage = {
+  getItem: (k) => (memStore.has(k) ? memStore.get(k) : null),
+  setItem: (k, v) => {
+    if (throwOnSet) {
+      const e = new Error('QuotaExceededError');
+      e.name = 'QuotaExceededError';
+      throw e;
+    }
+    memStore.set(k, String(v));
+  },
+  removeItem: (k) => {
+    memStore.delete(k);
+  },
+  clear: () => memStore.clear(),
+  key: (i) => Array.from(memStore.keys())[i] ?? null,
+  get length() {
+    return memStore.size;
+  },
+};
+
+const { updateSRSRecord, previewSRSIntervals, getDueIds } = await import('../src/lib/srs.ts');
+const {
+  defaultProgress,
+  exportProgressJSON,
+  importProgressJSON,
+  nextStreak,
+  saveProgress,
+  todayISO,
+  addDaysISO,
+} = await import('../src/lib/storage.ts');
+const { generateICSFile } = await import('../src/lib/scheduler.ts');
+const { migrateProgress } = await import('../src/lib/migrate.ts');
+const { APP_VERSION } = await import('../src/lib/updater.ts');
+
+test('B01: SRS exhaustive 6-step rating chains satisfy again <= hard <= good <= easy', () => {
+  const ratings = ['again', 'hard', 'good', 'easy'];
+  let violations = 0;
+
+  function dfs(prev, depth) {
+    const pAgain = updateSRSRecord(prev, 'Q-TEST', 'bedah', 'again', false).intervalDays;
+    const pHard = updateSRSRecord(prev, 'Q-TEST', 'bedah', 'hard', true).intervalDays;
+    const pGood = updateSRSRecord(prev, 'Q-TEST', 'bedah', 'good', true).intervalDays;
+    const pEasy = updateSRSRecord(prev, 'Q-TEST', 'bedah', 'easy', true).intervalDays;
+    if (!(pAgain <= pHard && pHard <= pGood && pGood <= pEasy)) {
+      violations += 1;
+    }
+    if (depth >= 6) return;
+    for (const r of ratings) {
+      const next = updateSRSRecord(prev, 'Q-TEST', 'bedah', r, r !== 'again');
+      dfs(next, depth + 1);
+    }
+  }
+
+  dfs(undefined, 1);
+  assert.equal(violations, 0, 'Found ordering violation in SRS rating intervals');
+
+  const preview = previewSRSIntervals(undefined, 'Q-TEST', 'bedah', true);
+  assert.ok(preview.again <= preview.hard && preview.hard <= preview.good && preview.good <= preview.easy);
+  assert.equal(preview.hard, 1);
+  assert.equal(preview.good, 1);
+  assert.equal(preview.easy, 4);
+});
+
+test('SRS getDueIds filters by dueDate <= today', () => {
+  const today = todayISO();
+  const srs = {
+    'Q-PAST': {
+      id: 'Q-PAST',
+      specialty: 'bedah',
+      reps: 1,
+      intervalDays: 1,
+      ease: 2.5,
+      dueDate: addDaysISO(today, -1),
+      lastReviewed: addDaysISO(today, -2),
+      correctCount: 1,
+      attempts: 1,
+    },
+    'Q-TODAY': {
+      id: 'Q-TODAY',
+      specialty: 'bedah',
+      reps: 1,
+      intervalDays: 1,
+      ease: 2.5,
+      dueDate: today,
+      lastReviewed: addDaysISO(today, -1),
+      correctCount: 1,
+      attempts: 1,
+    },
+    'Q-FUTURE': {
+      id: 'Q-FUTURE',
+      specialty: 'bedah',
+      reps: 1,
+      intervalDays: 4,
+      ease: 2.5,
+      dueDate: addDaysISO(today, 4),
+      lastReviewed: today,
+      correctCount: 1,
+      attempts: 1,
+    },
+  };
+  const due = new Set(getDueIds(srs));
+  assert.equal(due.has('Q-PAST'), true);
+  assert.equal(due.has('Q-TODAY'), true);
+  assert.equal(due.has('Q-FUTURE'), false);
+});
+
+test('B04 & B10: saveProgress handles quota errors and exportProgressJSON stamps APP_VERSION', () => {
+  memStore.clear();
+  throwOnSet = false;
+  const prog = defaultProgress();
+  assert.equal(saveProgress(prog), true);
+
+  throwOnSet = true;
+  assert.equal(saveProgress(prog), false);
+  throwOnSet = false;
+
+  const raw = exportProgressJSON(prog);
+  const parsed = JSON.parse(raw);
+  assert.equal(parsed.version, APP_VERSION);
+  const roundTrip = importProgressJSON(raw);
+  assert.ok(roundTrip);
+  assert.equal(roundTrip.settings.userName, prog.settings.userName);
+});
+
+test('B05: nextStreak handles empty, same-day, consecutive +1, and >1 day reset', () => {
+  assert.equal(nextStreak('', 0, '2026-12-16'), 1);
+  assert.equal(nextStreak('', 5, '2026-12-16'), 1);
+  assert.equal(nextStreak('2026-12-16', 4, '2026-12-16'), 4);
+  assert.equal(nextStreak('2026-12-15', 4, '2026-12-16'), 5);
+  assert.equal(nextStreak('2026-12-14', 4, '2026-12-16'), 1);
+  assert.equal(nextStreak('2026-12-10', 12, '2026-12-16'), 1);
+  assert.equal(nextStreak('2026-12-17', 3, '2026-12-16'), 3);
+});
+
+test('B09: generateICSFile avoids zero-duration 23:00 events and honors dailyMinutes', () => {
+  const icsLate = generateICSFile(
+    [
+      {
+        date: '2026-12-16',
+        dayIndex: 0,
+        specialties: ['bedah'],
+        focusLabel: 'Latihan Soal',
+        recommendedQuestions: 20,
+        estimatedMinutes: 60,
+        isRestDay: false,
+      },
+    ],
+    '23:00'
+  );
+  assert.match(icsLate, /DTSTART:20261216T230000/);
+  assert.match(icsLate, /DTEND:20261216T235900/);
+
+  const ics30 = generateICSFile(
+    [
+      {
+        date: '2026-12-16',
+        dayIndex: 0,
+        specialties: ['bedah'],
+        focusLabel: 'Latihan Soal',
+        recommendedQuestions: 10,
+        estimatedMinutes: 30,
+        isRestDay: false,
+      },
+    ],
+    '19:30'
+  );
+  assert.match(ics30, /DTSTART:20261216T193000/);
+  assert.match(ics30, /DTEND:20261216T200000/);
+});
+
+test('migrateProgress remaps aliases across SRS, bookmarks, notes, and entranceTest idempotently', () => {
+  const prog = defaultProgress();
+  prog.srs['Q-OLD'] = {
+    id: 'Q-OLD',
+    specialty: 'bedah',
+    reps: 2,
+    intervalDays: 4,
+    ease: 2.5,
+    dueDate: '2026-12-20',
+    lastReviewed: '2026-12-16',
+    correctCount: 2,
+    attempts: 2,
+  };
+  prog.bookmarks = ['Q-OLD', 'Q-KEEP'];
+  prog.notes = { 'Q-OLD': 'Catatan penting' };
+  prog.entranceTest = {
+    startedAt: '2026-12-16',
+    questionIds: ['Q-OLD'],
+    answers: { 'Q-OLD': 'A' },
+  };
+
+  const idMap = {
+    version: 'map-v2',
+    aliases: { q: { 'Q-OLD': 'Q-NEW' }, f: {} },
+    spec: { 'Q-NEW': 'kardiologi' },
+  };
+
+  const migrated = migrateProgress(prog, idMap);
+  assert.equal(migrated.idMapVersion, 'map-v2');
+  assert.equal(migrated.srs['Q-OLD'], undefined);
+  assert.equal(migrated.srs['Q-NEW']?.specialty, 'kardiologi');
+  assert.deepEqual(migrated.bookmarks, ['Q-NEW', 'Q-KEEP']);
+  assert.equal(migrated.notes['Q-NEW'], 'Catatan penting');
+  assert.deepEqual(migrated.entranceTest?.questionIds, ['Q-NEW']);
+  assert.equal(migrated.entranceTest?.answers['Q-NEW'], 'A');
+
+  // Calling again with same version is strictly a no-op
+  const again = migrateProgress(migrated, idMap);
+  assert.strictEqual(again, migrated);
+});

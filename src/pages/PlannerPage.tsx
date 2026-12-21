@@ -53,9 +53,20 @@ export function PlannerPage({
     if (perm === 'granted') {
       onUpdatePlan({ ...cfg, notificationsEnabled: true });
       setNotifStatus(`Pengingat aktif! Akan mengingatkan tiap ${cfg.reminderTime} saat aplikasi dibuka.`);
-      new Notification('UKMPPD Active Mastery', {
-        body: `Jadwal harianmu siap! Target hari ini menunggumu 🔥`,
-      });
+      const title = 'UKMPPD Active Mastery';
+      const opts = { body: `Jadwal harianmu siap! Target hari ini menunggumu 🔥` };
+      try {
+        if ('serviceWorker' in navigator) {
+          const reg = await navigator.serviceWorker.getRegistration();
+          if (reg && 'showNotification' in reg) {
+            await reg.showNotification(title, opts);
+            return;
+          }
+        }
+        new Notification(title, opts);
+      } catch {
+        // Ignore on platforms that block window.Notification constructor without active SW registration
+      }
     } else {
       setNotifStatus('Izin notifikasi ditolak. Gunakan tombol Export Google Calendar (.ics) di bawah!');
     }

@@ -27,6 +27,7 @@ const SOURCE_FILTERS = [
   { id: 'all', label: 'Semua Sumber' },
   { id: 'provider:FDI', label: 'Penyedia: FDI' },
   { id: 'provider:Mediko', label: 'Penyedia: Mediko' },
+  { id: 'provider:LevelUpFlash', label: 'Penyedia: LevelUpFlash' },
   { id: 'provider:Medsense', label: 'Penyedia: Medsense' },
   { id: 'provider:UKDI Corner', label: 'Penyedia: UKDI Corner' },
   { id: 'provider:Sejawat', label: 'Penyedia: Sejawat' },

@@ -113,8 +113,12 @@ export function generateICSFile(schedule: ScheduledDay[], reminderTime: string):
   for (const day of schedule.slice(0, 60)) {
     const dtStr = day.date.replace(/-/g, '');
     const startStr = `${dtStr}T${pad(hh)}${pad(mm)}00`;
-    const endHour = Math.min(23, hh + Math.max(1, Math.round(day.estimatedMinutes / 60)));
-    const endStr = `${dtStr}T${pad(endHour)}${pad(mm)}00`;
+    const startTotalMin = hh * 60 + mm;
+    const durationMin = Math.max(15, Math.round(day.estimatedMinutes || 60));
+    const endTotalMin = Math.min(23 * 60 + 59, startTotalMin + durationMin);
+    const endHour = Math.floor(endTotalMin / 60);
+    const endMin = endTotalMin % 60;
+    const endStr = `${dtStr}T${pad(endHour)}${pad(endMin)}00`;
     lines.push(
       'BEGIN:VEVENT',
       `UID:ukmppd-${dtStr}@activemastery.local`,

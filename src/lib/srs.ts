@@ -36,8 +36,12 @@ export function updateSRSRecord(
     interval = 1;
     ease = Math.max(1.3, ease - 0.2);
   } else if (rating === 'hard') {
+    const goodInterval = reps === 0 ? 1 : reps === 1 ? 4 : Math.round(interval * ease);
     reps += 1;
-    interval = interval <= 1 ? 2 : Math.round(interval * 1.35);
+    interval =
+      reps === 1
+        ? 1
+        : Math.min(goodInterval, Math.max(interval + 1, Math.round(interval * 1.2)));
     ease = Math.max(1.3, ease - 0.12);
   } else if (rating === 'good') {
     reps += 1;

@@ -14,6 +14,29 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '2.1.0',
+    date: '2026-12-16',
+    title: 'Ekspansi LevelUpFlash 30.347 Soal Unik (9 Penyedia), Audit Kualitas QA & Perbaikan Core App',
+    changes: [
+      {
+        type: 'data',
+        text: 'Mengimpor bank soal LevelUpFlash melalui 02c_import_levelupflash.py hingga 30.347 soal unik (29.126 bank utama 2026 + 1.221 Extra 2025; 27.156 berkunci terverifikasi 2026; LevelUpFlash menyumbang 6.169 soal baru lintas 18 stase dengan paragraf pembahasan terstruktur, tabel klinis, 350 gambar soal qimg_luf/, dan 4 gambar pembahasan eimg_luf/) dengan seluruh 9.758 ID legacy terjaga 100% dan 17.875 pemetaan alias ID.',
+      },
+      {
+        type: 'data',
+        text: 'Menangani temuan QA soal: memperbaiki rasional & opsi A–E untuk seluruh 9 soal T3 dengan tetap menjaga kunci jawaban terverifikasi, membersihkan karakter OCR em-dash tengah kata (R1), nomor halaman tertinggal (R2), simbol PUA & bullet yatim (R3), header menggantung (R4), stem echo menjadi 0 (R5), memparsing daftar opsi mentah menjadi penjelasan terstruktur (S4), serta memulihkan opsi aman atau menandai soal <5 opsi (T4) dengan proteksi regresi T5–T13 lolos 100%.',
+      },
+      {
+        type: 'fix',
+        text: 'Perbaikan reliabilitas & UX: jadwal SRS "Sulit" kini tidak pernah lebih lama dari "Bisa" (B01), CBT habis waktu mencatat jawaban terverifikasi ke SRS/statistik (B02), notifikasi Android via ServiceWorkerRegistration + try/catch anti-crash di App & Jadwal (B03), peringatan kuota penuh & return boolean saveProgress (B04) dengan penyimpanan debounce + flush otomatis saat tutup/sembunyi (O01), reset streak akurat saat bolong hari (B05), perapian bullet yatim & newline tabel di PembahasanCard (B06), batas cache gambar offline diperluas menjadi 15.000 entri + eviksi cache data v3 (B07), urutan hooks QuizSession aman sebelum early return (B08), durasi event .ics akurat (B09), versi backup memakai APP_VERSION (B10), serta sinkronisasi koreksi akurasi/XP harian saat ganti rating soal tanpa kunci (N01).',
+      },
+      {
+        type: 'fitur',
+        text: 'Menambahkan filter Penyedia: LevelUpFlash di Bank Soal, skrip tes otomatis Node native scripts/test-core.mjs untuk SRS, storage, scheduler, & migrasi (N04), serta mengeluarkan tsconfig.tsbuildinfo dari pelacakan Git (N03).',
+      },
+    ],
+  },
+  {
     version: '2.0.0',
     date: '2026-12-06',
     title: 'Ekspansi Bank Soal 24.178 Soal (8 Penyedia), Format Pembahasan 7 Seksi & Proteksi Kunci Tidak Pasti',

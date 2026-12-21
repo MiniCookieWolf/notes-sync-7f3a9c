@@ -27,7 +27,7 @@ import {
   updateSRSRecord,
   type SRSRating,
 } from './lib/srs';
-import { loadProgress, saveProgress, todayISO, defaultProgress } from './lib/storage';
+import { loadProgress, nextStreak, saveProgress, todayISO, defaultProgress } from './lib/storage';
 import {
   APP_VERSION,
   checkForAppUpdate,
@@ -73,6 +73,7 @@ export default function App() {
   const [installBannerDismissed, setInstallBannerDismissed] = useState(false);
   const [exitToast, setExitToast] = useState(false);
   const [showVersionToast, setShowVersionToast] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
   const [zoomImageUrl, setZoomImageUrl] = useState<string | null>(null);
   const idMapRef = useRef<IdMapData | null>(null);
   const modalBackHandlerRef = useRef<(() => boolean) | null>(null);
@@ -321,12 +322,35 @@ export default function App() {
     });
   }, [unlocked, isOnline, progress.settings.autoCheckUpdates]);
 
+  // O01 + B04: Debounce localStorage writes (400ms), flag quota errors, and flush on hide/unload
   useEffect(() => {
-    saveProgress(progress);
     document.documentElement.classList.toggle('dark', progress.settings.darkMode);
+    const timer = window.setTimeout(() => {
+      const ok = saveProgress(progressRef.current);
+      setSaveFailed(!ok);
+    }, 400);
+    return () => window.clearTimeout(timer);
   }, [progress]);
 
-  // Trigger in-app scheduled notification if enabled & time matches
+  useEffect(() => {
+    const flushNow = () => {
+      const ok = saveProgress(progressRef.current);
+      setSaveFailed(!ok);
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flushNow();
+    };
+    window.addEventListener('pagehide', flushNow);
+    window.addEventListener('beforeunload', flushNow);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('pagehide', flushNow);
+      window.removeEventListener('beforeunload', flushNow);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, []);
+
+  // B03: Trigger in-app scheduled notification safely via ServiceWorkerRegistration (Chrome Android forbids bare constructor)
   useEffect(() => {
     if (!progress.planConfig.notificationsEnabled || !('Notification' in window)) return;
     if (Notification.permission !== 'granted') return;
@@ -339,9 +363,22 @@ export default function App() {
         const key = `notified_${today}`;
         if (!sessionStorage.getItem(key)) {
           sessionStorage.setItem(key, '1');
-          new Notification('UKMPPD Active Mastery', {
-            body: 'Misi belajar hari ini belum disentuh! Yuk 5 soal Active Recall sekarang.',
-          });
+          const title = 'UKMPPD Active Mastery';
+          const opts = { body: 'Misi belajar hari ini belum disentuh! Yuk 5 soal Active Recall sekarang.' };
+          void (async () => {
+            try {
+              if ('serviceWorker' in navigator) {
+                const reg = await navigator.serviceWorker.getRegistration();
+                if (reg && 'showNotification' in reg) {
+                  await reg.showNotification(title, opts);
+                  return;
+                }
+              }
+              new Notification(title, opts);
+            } catch {
+              // Chrome Android blocks window.Notification constructor when SW reg is absent
+            }
+          })();
         }
       }
     }
@@ -367,12 +404,7 @@ export default function App() {
         xp: 0,
       };
       const xpGain = isCorrect ? 15 : 6;
-      const streak =
-        prev.lastStudyDate === today
-          ? Math.max(1, prev.streakDays)
-          : prev.lastStudyDate
-          ? prev.streakDays + 1
-          : 1;
+      const streak = nextStreak(prev.lastStudyDate, prev.streakDays, today);
 
       return {
         ...prev,
@@ -399,13 +431,40 @@ export default function App() {
     specialty: string,
     isCorrect: boolean,
     rating: SRSRating,
-    prevSnapshot?: SRSRecord
+    prevSnapshot?: SRSRecord,
+    prevCorrect?: boolean
   ) => {
+    const today = todayISO();
     setProgress((prev) => {
-      // BUG-L01 fix: always compute SRS schedule & counters cleanly from the pre-answer snapshot
+      // BUG-L01 + N01: compute SRS from pre-answer snapshot and reconcile dailyLogs/xp delta if correctness flipped
       const nextRec = updateSRSRecord(prevSnapshot, questionId, specialty, rating, isCorrect);
+      let nextXp = prev.xp;
+      let nextLogs = prev.dailyLogs;
+      if (prevCorrect !== undefined && prevCorrect !== isCorrect) {
+        const correctDelta = isCorrect ? 1 : -1;
+        const xpDelta = isCorrect ? 10 : -10;
+        const curLog = prev.dailyLogs[today] || {
+          date: today,
+          answered: 0,
+          correct: 0,
+          flashcards: 0,
+          minutes: 0,
+          xp: 0,
+        };
+        nextXp = Math.max(0, prev.xp + xpDelta);
+        nextLogs = {
+          ...prev.dailyLogs,
+          [today]: {
+            ...curLog,
+            correct: Math.max(0, curLog.correct + correctDelta),
+            xp: Math.max(0, curLog.xp + xpDelta),
+          },
+        };
+      }
       return {
         ...prev,
+        xp: nextXp,
+        dailyLogs: nextLogs,
         srs: { ...prev.srs, [questionId]: nextRec },
       };
     });
@@ -432,7 +491,7 @@ export default function App() {
       return {
         ...prev,
         xp: prev.xp + 8,
-        streakDays: prev.lastStudyDate === today ? Math.max(1, prev.streakDays) : prev.streakDays + 1,
+        streakDays: nextStreak(prev.lastStudyDate, prev.streakDays, today),
         lastStudyDate: today,
         flashcardSrs: { ...prev.flashcardSrs, [fc.id]: nextRec },
         dailyLogs: {
@@ -874,12 +933,7 @@ export default function App() {
         minutes: 0,
         xp: 0,
       };
-      const streak =
-        prev.lastStudyDate === today
-          ? Math.max(1, prev.streakDays)
-          : prev.lastStudyDate
-          ? prev.streakDays + 1
-          : 1;
+      const streak = nextStreak(prev.lastStudyDate, prev.streakDays, today);
 
       const curEntrance = prev.entranceTest || {
         startedAt: today,
@@ -1148,6 +1202,20 @@ export default function App() {
 
       {/* Main Content */}
       <main className="mx-auto max-w-lg px-4 pt-4">
+        {saveFailed && (
+          <div className="mb-4 flex items-center justify-between gap-2 rounded-2xl border border-rose-500/60 bg-rose-600/20 px-3.5 py-2.5 text-xs text-rose-100">
+            <span className="font-bold">
+              ⚠️ Progres gagal disimpan (penyimpanan penuh). Segera ekspor backup JSON agar data aman!
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowSettings(true)}
+              className="shrink-0 rounded-lg bg-rose-600 px-2.5 py-1 font-extrabold text-white"
+            >
+              Backup
+            </button>
+          </div>
+        )}
         {!isNativeApp() && !pwaState.isStandalone && pwaState.canInstall && !installBannerDismissed && (
           <div className="mb-4 flex items-center justify-between gap-2 rounded-2xl border border-cyan-500/40 bg-cyan-500/15 px-3.5 py-2.5 text-xs">
             <div className="flex items-center gap-2 min-w-0">
