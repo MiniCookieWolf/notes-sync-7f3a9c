@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-16",
+  "generatedAt": "2026-12-21",
   "dataVersion": "82e30a880426",
   "totalQuestions": 29126,
   "extra2025TotalQuestions": 1221,
   "verifiedQuestions": 27156,
   "timestampedQuestions": 29121,
   "exactTimestampQuestions": 29121,
-  "topicLinkedQuestions": 15549,
+  "topicLinkedQuestions": 15541,
   "aiOptimizedQuestions": 20589,
   "providers": {
     "Mediko": 10351,
@@ -313,9 +313,9 @@
       "classificationCount": 6
     }
   ],
-  "studyLinkedQuestions": 16657,
-  "enrichedReasoningQuestions": 5592,
-  "distractorHintsQuestions": 7077,
+  "studyLinkedQuestions": 19521,
+  "enrichedReasoningQuestions": 5910,
+  "distractorHintsQuestions": 7067,
   "theoryImagesQuestions": 13137,
   "totalClassifications": 118,
   "totalStudyTopics": 77,

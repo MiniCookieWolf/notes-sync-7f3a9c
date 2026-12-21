@@ -29,6 +29,7 @@ import type {
   StudySubtopic,
 } from '../lib/types';
 import { StudyResourceModal } from './StudyResourceModal';
+import { StructuredSlideSection } from './StructuredSlideSection';
 
 interface StudyMaterialsViewProps {
   manifest: ManifestData;
@@ -375,7 +376,9 @@ export function StudyMaterialsView({
                       {card.heading}
                     </span>
                     <span className={`text-[11px] font-bold shrink-0 ${dark ? 'text-indigo-300' : 'text-indigo-700'}`}>
-                      {card.bullets.length} poin →
+                      {card.tables && card.tables.length > 0
+                        ? `${card.tables.length} tabel →`
+                        : `${card.bullets.length} poin →`}
                     </span>
                   </div>
                   <p className={`text-xs mt-1 leading-snug ${dark ? 'text-slate-300' : 'text-slate-700'}`}>
@@ -471,14 +474,12 @@ export function StudyMaterialsView({
                       </div>
                     )}
                     {sl.sections.map((sec, sIdx) => (
-                      <div key={sIdx} className="space-y-1">
-                        <p className={`font-bold ${mutedText}`}>{sec.heading}</p>
-                        <ul className="list-disc pl-4 space-y-0.5">
-                          {sec.bullets.slice(0, 12).map((b, bIdx) => (
-                            <li key={bIdx}>{b}</li>
-                          ))}
-                        </ul>
-                      </div>
+                      <StructuredSlideSection
+                        key={sIdx}
+                        section={sec}
+                        dark={dark}
+                        accent="cyan"
+                      />
                     ))}
                     {sl.slideImages.length > 0 && (
                       <div className="flex flex-wrap gap-2 pt-1">

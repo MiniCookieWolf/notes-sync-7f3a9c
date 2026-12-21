@@ -62,7 +62,7 @@ export interface MindflowWhyAnswer {
   focusKey: QuestionFocus;
   focusLabel: string;
   strategyTip: string;
-  source: 'official' | 'option' | 'classification' | 'subtopic' | 'peer' | 'transcript' | 'fallback';
+  source: 'official' | 'option' | 'classification' | 'subtopic' | 'topic' | 'peer' | 'transcript' | 'fallback';
   sourceLabel: string;
   clues: string[];
   hasQuestionImage: boolean;
@@ -368,9 +368,11 @@ export function buildQuestionMindflow(
         ? 'Berbasis Klasifikasi Klinis'
         : conclusionSource === 'subtopic'
           ? 'Berbasis Materi High-Yield'
-          : conclusionSource === 'peer'
-            ? 'Rujukan Konsep Diagnosis'
-            : 'Kutipan Kuliah Mediko';
+          : conclusionSource === 'topic'
+            ? 'Rujukan Slide Mediko'
+            : conclusionSource === 'peer'
+              ? 'Rujukan Konsep Diagnosis'
+              : 'Kutipan Kuliah Mediko';
   } else if (theoryConcepts.length > 0 && theoryConcepts[0].matchedBullets.length > 0) {
     const lead = clues.length > 0 ? `Dari kata kunci (${clues.slice(0, 3).join(', ')}), ` : '';
     const suffix = ansText ? ` → Jadi jawabannya ${ansKey} (${ansText}).` : '';

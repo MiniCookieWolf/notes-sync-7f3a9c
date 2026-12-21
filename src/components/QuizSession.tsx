@@ -34,6 +34,7 @@ import type {
 import { FeedbackModal } from './FeedbackModal';
 import { PembahasanCard } from './PembahasanCard';
 import { ImageZoomModal } from './ImageZoomModal';
+import { ResponsiveTable, parseMarkdownTableBlock } from './ResponsiveTable';
 import { StudyResourceModal } from './StudyResourceModal';
 
 interface QuizSessionProps {
@@ -154,24 +155,35 @@ export function QuizSession({
         setTopicsBySpec((prev) => ({ ...prev, [q.specialty]: map }));
       });
     }
-    if (q?.specialty && !materialsBySpec[q.specialty]) {
-      loadSpecialtyMaterials(q.specialty).then((mat) => {
-        if (mat) setMaterialsBySpec((prev) => ({ ...prev, [q.specialty]: mat }));
-      });
+    const neededSpecs = new Set<string>();
+    if (q?.specialty) neededSpecs.add(q.specialty);
+    if (q?.studySubtopicId?.includes(':')) {
+      neededSpecs.add(q.studySubtopicId.split(':')[0]);
     }
-  }, [idx, q?.id, q?.specialty, q?.topicId, config.activeRecallFirst, cbtSubmitted]);
+    for (const rid of q?.relatedSubtopicIds || []) {
+      if (rid.includes(':')) neededSpecs.add(rid.split(':')[0]);
+    }
+    for (const sp of neededSpecs) {
+      if (sp && !materialsBySpec[sp]) {
+        loadSpecialtyMaterials(sp).then((mat) => {
+          if (mat) setMaterialsBySpec((prev) => (prev[sp] ? prev : { ...prev, [sp]: mat }));
+        });
+      }
+    }
+  }, [idx, q?.id, q?.specialty, q?.topicId, q?.studySubtopicId, config.activeRecallFirst, cbtSubmitted]);
 
   const subtopicsById = useMemo(() => {
-    const mat = q?.specialty ? materialsBySpec[q.specialty] : undefined;
     const map: Record<string, StudySubtopic> = {};
-    if (!mat) return map;
-    for (const tp of mat.topics) {
-      for (const sub of tp.subtopics) {
-        map[sub.id] = sub;
+    for (const mat of Object.values(materialsBySpec)) {
+      if (!mat) continue;
+      for (const tp of mat.topics) {
+        for (const sub of tp.subtopics) {
+          map[sub.id] = sub;
+        }
       }
     }
     return map;
-  }, [materialsBySpec, q?.specialty]);
+  }, [materialsBySpec]);
 
   const studySubtopic = q?.studySubtopicId ? subtopicsById[q.studySubtopicId] || null : null;
   const relatedSubtopics = useMemo(
@@ -694,7 +706,15 @@ export function QuizSession({
             dark ? 'border-slate-800 bg-slate-900' : 'border-slate-200 bg-white'
           }`}
         >
-          <p className={`${progress.settings.fontSize === 'large' ? 'text-[17px]' : 'text-[15px]'} leading-relaxed whitespace-pre-line`}>{q.stem}</p>
+          <div className={`space-y-2.5 ${progress.settings.fontSize === 'large' ? 'text-[17px]' : 'text-[15px]'} leading-relaxed`}>
+            {parseMarkdownTableBlock(q.stem).map((blk, bIdx) =>
+              blk.kind === 'table' ? (
+                <ResponsiveTable key={bIdx} table={blk.table} dark={dark} compact />
+              ) : (
+                <p key={bIdx} className="whitespace-pre-line">{blk.text}</p>
+              )
+            )}
+          </div>
 
           {imgUrl && (
             <div className="mt-3 relative">

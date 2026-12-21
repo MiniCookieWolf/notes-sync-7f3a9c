@@ -19,6 +19,8 @@ import type {
   StudyResourceTarget,
 } from '../lib/types';
 import { ImageZoomModal } from './ImageZoomModal';
+import { ResponsiveTable } from './ResponsiveTable';
+import { StructuredSlideSection } from './StructuredSlideSection';
 
 interface Props {
   target: StudyResourceTarget | null;
@@ -297,58 +299,71 @@ export function StudyResourceModal({
                 </div>
               )}
 
-              <div className="space-y-2">
-                <div className={`text-xs font-bold uppercase tracking-wide ${mutedText}`}>
-                  Kriteria Lengkap ({current.card.bullets.length} Poin)
+              {current.card.tables && current.card.tables.length > 0 ? (
+                <div className="space-y-3">
+                  {current.card.tables.map((tbl, ti) => (
+                    <ResponsiveTable
+                      key={ti}
+                      table={tbl}
+                      dark={dark}
+                      highlightQuery={current.highlightAnswer}
+                    />
+                  ))}
                 </div>
-                <ul className="space-y-2">
-                  {current.card.bullets.map((b, idx) => {
-                    const isMatched = bulletMatchesHighlight(b, current.highlightAnswer);
-                    return (
-                      <li
-                        key={idx}
-                        className={`rounded-xl p-3 border text-sm leading-relaxed ${
-                          isMatched
-                            ? dark
-                              ? 'bg-emerald-950/50 border-emerald-600/70 text-emerald-100'
-                              : 'bg-emerald-50 border-emerald-400 text-emerald-950'
-                            : subCardBg
-                        }`}
-                      >
-                        <div className="flex items-start gap-2.5">
-                          <span
-                            className={`mt-0.5 w-5 h-5 rounded-full text-[11px] font-bold flex items-center justify-center shrink-0 ${
-                              isMatched
-                                ? dark
-                                  ? 'bg-emerald-600 text-white'
-                                  : 'bg-emerald-700 text-white'
-                                : dark
-                                  ? 'bg-slate-700 text-slate-200'
-                                  : 'bg-slate-200 text-slate-700'
-                            }`}
-                          >
-                            {idx + 1}
-                          </span>
-                          <div className="flex-1 min-w-0">
-                            {isMatched && (
-                              <span
-                                className={`inline-block mb-1 px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
-                                  dark
-                                    ? 'bg-emerald-800 text-emerald-100'
+              ) : (
+                <div className="space-y-2">
+                  <div className={`text-xs font-bold uppercase tracking-wide ${mutedText}`}>
+                    Kriteria Lengkap ({current.card.bullets.length} Poin)
+                  </div>
+                  <ul className="space-y-2">
+                    {current.card.bullets.map((b, idx) => {
+                      const isMatched = bulletMatchesHighlight(b, current.highlightAnswer);
+                      return (
+                        <li
+                          key={idx}
+                          className={`rounded-xl p-3 border text-sm leading-relaxed ${
+                            isMatched
+                              ? dark
+                                ? 'bg-emerald-950/50 border-emerald-600/70 text-emerald-100'
+                                : 'bg-emerald-50 border-emerald-400 text-emerald-950'
+                              : subCardBg
+                          }`}
+                        >
+                          <div className="flex items-start gap-2.5">
+                            <span
+                              className={`mt-0.5 w-5 h-5 rounded-full text-[11px] font-bold flex items-center justify-center shrink-0 ${
+                                isMatched
+                                  ? dark
+                                    ? 'bg-emerald-600 text-white'
                                     : 'bg-emerald-700 text-white'
-                                }`}
-                              >
-                                Cocok dengan Jawaban
-                              </span>
-                            )}
-                            <div>{b}</div>
+                                  : dark
+                                    ? 'bg-slate-700 text-slate-200'
+                                    : 'bg-slate-200 text-slate-700'
+                              }`}
+                            >
+                              {idx + 1}
+                            </span>
+                            <div className="flex-1 min-w-0">
+                              {isMatched && (
+                                <span
+                                  className={`inline-block mb-1 px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                    dark
+                                      ? 'bg-emerald-800 text-emerald-100'
+                                      : 'bg-emerald-700 text-white'
+                                  }`}
+                                >
+                                  Cocok dengan Jawaban
+                                </span>
+                              )}
+                              <div>{b}</div>
+                            </div>
                           </div>
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              )}
 
               {current.relatedSubtopics && current.relatedSubtopics.length > 0 && (
                 <div className="pt-2 space-y-2">
@@ -527,14 +542,12 @@ export function StudyResourceModal({
                             )}
                           </div>
                           {sl.sections.map((sec, sIdx) => (
-                            <div key={sIdx} className="space-y-1">
-                              <div className={`text-xs font-semibold ${mutedText}`}>{sec.heading}</div>
-                              <ul className="list-disc pl-4 space-y-0.5 text-xs">
-                                {sec.bullets.slice(0, 8).map((b, bIdx) => (
-                                  <li key={bIdx}>{b}</li>
-                                ))}
-                              </ul>
-                            </div>
+                            <StructuredSlideSection
+                              key={sIdx}
+                              section={sec}
+                              dark={dark}
+                              accent="cyan"
+                            />
                           ))}
                           {sl.slideImages.length > 0 && (
                             <div className="flex flex-wrap gap-2 pt-1">
@@ -673,14 +686,12 @@ export function StudyResourceModal({
 
               <div className="space-y-3">
                 {current.topic.sections.map((sec, idx) => (
-                  <div key={idx} className={`rounded-xl p-3.5 border space-y-1.5 ${subCardBg}`}>
-                    <div className="font-bold text-xs uppercase tracking-wide">{sec.heading}</div>
-                    <ul className="list-disc pl-4 space-y-1 text-sm">
-                      {sec.bullets.map((b, bIdx) => (
-                        <li key={bIdx}>{b}</li>
-                      ))}
-                    </ul>
-                  </div>
+                  <StructuredSlideSection
+                    key={idx}
+                    section={sec}
+                    dark={dark}
+                    accent="emerald"
+                  />
                 ))}
               </div>
 

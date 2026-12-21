@@ -18,6 +18,8 @@ import {
 } from 'lucide-react';
 import { buildQuestionMindflow } from '../lib/mindflow';
 import { previewSRSIntervals, type SRSRating } from '../lib/srs';
+import { ResponsiveTable, parseMarkdownTableBlock } from './ResponsiveTable';
+import { StructuredSlideSection } from './StructuredSlideSection';
 import type {
   ClassificationCard,
   Question,
@@ -254,12 +256,12 @@ export function PembahasanCard({
     .filter((sec) => !shownClassHeadings.has((sec.heading || '').toLowerCase()))
     .map((sec) => ({
       ...sec,
-      bullets: mergeWrappedLines(sec.bullets || []),
+      bullets: sec.items?.length || sec.table ? sec.bullets || [] : mergeWrappedLines(sec.bullets || []),
     }));
 
   const topicSections = (topic?.sections || []).map((sec) => ({
     ...sec,
-    bullets: mergeWrappedLines(sec.bullets || []),
+    bullets: sec.items?.length || sec.table ? sec.bullets || [] : mergeWrappedLines(sec.bullets || []),
   }));
 
   const allMnemonics = Array.from(
@@ -522,19 +524,28 @@ export function PembahasanCard({
             <div className={`space-y-2.5 text-xs leading-relaxed ${dark ? 'text-slate-200' : 'text-slate-800'}`}>
               {q.explanationParagraphs.map((para, pIdx) => {
                 const isSummaryPara = para.trim().toLowerCase().startsWith('nah, pada soal ini');
+                const blocks = parseMarkdownTableBlock(para);
                 return (
-                  <p
+                  <div
                     key={pIdx}
                     className={
                       isSummaryPara
-                        ? `whitespace-pre-line rounded-xl border p-2.5 font-medium ${
+                        ? `space-y-2 rounded-xl border p-2.5 font-medium ${
                             dark ? 'border-emerald-700/50 bg-emerald-950/30 text-emerald-100' : 'border-emerald-200 bg-emerald-50/80 text-emerald-950'
                           }`
-                        : 'whitespace-pre-line'
+                        : 'space-y-2'
                     }
                   >
-                    {renderInlineMarkdown(para)}
-                  </p>
+                    {blocks.map((blk, bIdx) =>
+                      blk.kind === 'table' ? (
+                        <ResponsiveTable key={bIdx} table={blk.table} dark={dark} compact />
+                      ) : (
+                        <p key={bIdx} className="whitespace-pre-line">
+                          {renderInlineMarkdown(blk.text)}
+                        </p>
+                      )
+                    )}
+                  </div>
                 );
               })}
             </div>
@@ -594,25 +605,42 @@ export function PembahasanCard({
                     }`}
                   >
                     <Layers className="h-3 w-3" />
-                    Tabel ({preview.card.bullets.length} poin)
+                    {preview.card.tables && preview.card.tables.length > 0
+                      ? 'Tabel Lengkap'
+                      : `Tabel (${preview.card.bullets.length} poin)`}
                   </button>
                 )}
               </div>
 
-              <div className="space-y-1">
-                {preview.matchedBullets.map((b, bi) => (
-                  <div
-                    key={bi}
-                    className={`rounded-lg border px-2.5 py-1.5 text-xs leading-relaxed ${
-                      dark
-                        ? 'border-emerald-700/50 bg-emerald-950/40 text-emerald-100'
-                        : 'border-emerald-200 bg-emerald-50 text-emerald-950'
-                    }`}
-                  >
-                    {b}
-                  </div>
-                ))}
-              </div>
+              {preview.card.tables && preview.card.tables.length > 0 ? (
+                <div className="space-y-2.5">
+                  {preview.card.tables.map((tbl, ti) => (
+                    <ResponsiveTable
+                      key={ti}
+                      table={tbl}
+                      dark={dark}
+                      highlightQuery={whyAnswer.answerText}
+                      compact
+                      maxRows={tbl.rows.length > 9 ? 6 : undefined}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <div className="space-y-1">
+                  {preview.matchedBullets.map((b, bi) => (
+                    <div
+                      key={bi}
+                      className={`rounded-lg border px-2.5 py-1.5 text-xs leading-relaxed ${
+                        dark
+                          ? 'border-emerald-700/50 bg-emerald-950/40 text-emerald-100'
+                          : 'border-emerald-200 bg-emerald-50 text-emerald-950'
+                      }`}
+                    >
+                      {b}
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           ))}
 
@@ -707,63 +735,21 @@ export function PembahasanCard({
                 )}
 
                 {extraSlideSections.map((sec, sIdx) => (
-                  <div
+                  <StructuredSlideSection
                     key={`qsec-${sIdx}`}
-                    className={`rounded-lg p-2.5 space-y-1 ${
-                      dark ? 'bg-slate-900/80' : 'bg-white border border-cyan-100'
-                    }`}
-                  >
-                    <p className={`text-xs font-extrabold ${dark ? 'text-cyan-300' : 'text-cyan-900'}`}>
-                      {sec.heading}
-                    </p>
-                    <div className="space-y-1">
-                      {sec.bullets.map((b, bi) => (
-                        <div
-                          key={bi}
-                          className={`flex items-start gap-2 text-xs leading-relaxed ${
-                            dark ? 'text-slate-200' : 'text-slate-800'
-                          }`}
-                        >
-                          <span
-                            className={`mt-1.5 h-1 w-1 shrink-0 rounded-full ${
-                              dark ? 'bg-cyan-400' : 'bg-cyan-700'
-                            }`}
-                          />
-                          <span>{renderInlineMarkdown(b)}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
+                    section={sec}
+                    dark={dark}
+                    accent="cyan"
+                  />
                 ))}
 
                 {topicSections.map((sec, tIdx) => (
-                  <div
+                  <StructuredSlideSection
                     key={`tsec-${tIdx}`}
-                    className={`rounded-lg p-2.5 space-y-1 ${
-                      dark ? 'bg-slate-900/80' : 'bg-white border border-emerald-100'
-                    }`}
-                  >
-                    <p className={`text-xs font-extrabold ${dark ? 'text-emerald-300' : 'text-emerald-900'}`}>
-                      {sec.heading}
-                    </p>
-                    <div className="space-y-1">
-                      {sec.bullets.map((b, bi) => (
-                        <div
-                          key={bi}
-                          className={`flex items-start gap-2 text-xs leading-relaxed ${
-                            dark ? 'text-slate-200' : 'text-slate-800'
-                          }`}
-                        >
-                          <span
-                            className={`mt-1.5 h-1 w-1 shrink-0 rounded-full ${
-                              dark ? 'bg-emerald-400' : 'bg-emerald-700'
-                            }`}
-                          />
-                          <span>{renderInlineMarkdown(b)}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
+                    section={sec}
+                    dark={dark}
+                    accent="emerald"
+                  />
                 ))}
               </div>
             </details>

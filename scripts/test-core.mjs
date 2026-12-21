@@ -63,6 +63,7 @@ const {
 const { generateICSFile } = await import('../src/lib/scheduler.ts');
 const { migrateProgress } = await import('../src/lib/migrate.ts');
 const { APP_VERSION } = await import('../src/lib/updater.ts');
+const { parseMarkdownTableBlock, rowMatchesHighlight } = await import('../src/lib/tableParser.ts');
 
 test('B01: SRS exhaustive 6-step rating chains satisfy again <= hard <= good <= easy', () => {
   const ratings = ['again', 'hard', 'good', 'easy'];
@@ -240,3 +241,48 @@ test('migrateProgress remaps aliases across SRS, bookmarks, notes, and entranceT
   const again = migrateProgress(migrated, idMap);
   assert.strictEqual(again, migrated);
 });
+
+test('parseMarkdownTableBlock extracts pipe tables and leaves plain prose intact', () => {
+  const mixed = [
+    'Berikut perbandingan klinis:',
+    '| Kategori | TDS | TDD |',
+    '| --- | --- | --- |',
+    '| Normal | <120 | <80 |',
+    '| HT Urgensi | ≥180 | ≥110 |',
+    'Tanpa kerusakan organ target.',
+  ].join('\n');
+
+  const blocks = parseMarkdownTableBlock(mixed);
+  assert.equal(blocks.length, 3);
+  assert.equal(blocks[0].kind, 'text');
+  assert.equal(blocks[0].text, 'Berikut perbandingan klinis:');
+  assert.equal(blocks[1].kind, 'table');
+  assert.deepEqual(blocks[1].table.headers, ['Kategori', 'TDS', 'TDD']);
+  assert.equal(blocks[1].table.rows.length, 2);
+  assert.deepEqual(blocks[1].table.rows[1], ['HT Urgensi', '≥180', '≥110']);
+  assert.equal(blocks[2].kind, 'text');
+  assert.equal(blocks[2].text, 'Tanpa kerusakan organ target.');
+
+  const proseOnly = 'Pasien laki-laki 60 tahun datang dengan TD 210/120 mmHg tanpa gejala.';
+  assert.deepEqual(parseMarkdownTableBlock(proseOnly), [{ kind: 'text', text: proseOnly }]);
+});
+
+test('rowMatchesHighlight highlights only Hipertensi Urgensi row for Captopril 25 mg SL', () => {
+  const table1Rows = [
+    ['Normal', '< 120', '< 80', 'JNC 7'],
+    ['Hipertensi Stage 1 / Derajat 1', '140–159', '90–99', 'JNC 7 / ESC'],
+    ['HT Derajat 3', '≥ 180', '≥ 110', 'ESC/ESH'],
+  ];
+  const table2Rows = [
+    ['Hipertensi Urgensi', 'TD ≥180/120 mmHg TANPA kerusakan organ target', 'Obat oral (captopril 25 mg PO/SL, amlodipin, klonidin)'],
+    ['Hipertensi Emergensi', 'TD ≥180/120 mmHg DENGAN kerusakan organ target akut', 'Obat IV (nikardipin/labetalol/nitrogliserin)'],
+    ['DM / CKD', 'Hipertensi dengan komorbid diabetes / ginjal kronik', 'ACEi / ARB'],
+  ];
+  const t1Hits = table1Rows.filter((r) => rowMatchesHighlight(r, 'Captopril 25 mg SL'));
+  const t2Hits = table2Rows.filter((r) => rowMatchesHighlight(r, 'Captopril 25 mg SL'));
+  assert.equal(t1Hits.length, 0);
+  assert.equal(t2Hits.length, 1);
+  assert.equal(t2Hits[0][0], 'Hipertensi Urgensi');
+});
+
+

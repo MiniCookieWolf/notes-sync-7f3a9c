@@ -14,6 +14,33 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '2.2.0',
+    date: '2026-12-21',
+    title: 'Tabel Klasifikasi & Slide Responsif, Hierarki Materi Berindentasi & RSI 3 Iterasi (30.347 Soal)',
+    changes: [
+      {
+        type: 'fitur',
+        text: 'Menghadirkan komponen tabel responsif aksesibel ResponsiveTable (sticky header & kolom pertama, sorotan baris cerdas per jawaban/obat seperti Captopril 25 mg SL → Hipertensi Urgensi, navigasi scroll horizontal aman di layar 360px tanpa overflow) untuk 118/118 kartu klasifikasi (sebelumnya 0/118) serta tabel pipa Markdown di dalam stem & pembahasan soal LevelUpFlash melalui parser bersama tableParser.ts.',
+      },
+      {
+        type: 'fitur',
+        text: 'Merestrukturisasi catatan slide Mediko (topics/*.json dan q.materiSections) melalui slide_structurer.py & StructuredSlideSection menjadi subjudul berindentasi hierarkis (contoh: Hipertensi Urgensi → Hipertensi Emergensi → Target Organ: Otak/Mata/Paru) serta merekonstruksi tabel dosis obat (mis. Captopril/Clonidine/Labetalol pada T-bc72a4004e), menurunkan bagian slide terfragmentasi dari 856 → 0 (1.037/1.037 topik) dan 11.188 → 0 (28.157/28.242 soal).',
+      },
+      {
+        type: 'data',
+        text: 'Menambah 18 tabel klasifikasi terkurasi textbook (termasuk hipertensi_klasifikasi, asma_gina, ppok_gold, tb_paru_oat, anemia_morfologi, nyha_gagal_jantung, killip_ska, syok_hemoragik_atls, gcs_cedera_kepala, ikterus_kramer, dehidrasi_who, hipertensi_kehamilan, sjs_ten, dm_perkeni, algoritma_terapi_dm_perkeni, derajat_luka_bakar, kelainan_refraksi_klasifikasi, dan ckd_kdigo) serta pemuatan subtopik lintas stase otomatis di QuizSession (mis. nefrologi → kardiologi:krisis_hipertensi).',
+      },
+      {
+        type: 'pipeline',
+        text: 'Menjalankan loop Recursive Self-Improvement (RSI) 3 iterasi berbasis quality_audit.py di 30.347 soal: menata ulang ekstraksi clue klinis (perbaikan ribuan titik ribuan Indonesia untuk Leukosit/Trombosit & guard negasi tanda patognomonik) sehingga clue kosong turun 6.581 → 2.451, clue tunggal 11.549 → 4.971, clue hanya lab normal 21 → 3, pertinent negative terlewat 1.331 → 35, rata-rata clue 1,53 → 2,93, overlap clue–rasional 22,8% → 62,1%; kebocoran distraktor negatif 53 → 0, rasional diawali opsi salah 92 → 0, prefiks redundan 72 → 0, tanda baca liar di opsi 351 → 0, URL kurung tutup berlebih 1 → 0, soal terverifikasi minim penjelasan 2.044 → 1.815 (5.910 rasional terisi), dan subtopik belum tertaut 13.171 → 10.250.',
+      },
+      {
+        type: 'fix',
+        text: 'Menambah proteksi regresi T14 di qa_report.py --strict (seluruh T5–T14 lulus 0 pelanggaran, 0 gambar rusak, 9.758/9.758 ID legacy terjaga 100%, idempoten Iter 3A = Iter 3B 0 delta, dataVersion 82e30a880426), menaikkan cache data PWA ke studypro-data-cache-v5 (eviksi v4), serta memperluas scripts/test-core.mjs menjadi 8/8 tes lulus.',
+      },
+    ],
+  },
+  {
     version: '2.1.0',
     date: '2026-12-16',
     title: 'Ekspansi LevelUpFlash 30.347 Soal Unik (9 Penyedia), Audit Kualitas QA & Perbaikan Core App',

@@ -9,10 +9,24 @@ export interface VideoRef {
   matchType: 'exact_timestamp' | 'topic_timestamp' | 'specialty_video';
 }
 
+export interface MateriBulletItem {
+  text: string;
+  indent?: number;
+  isSubheading?: boolean;
+}
+
+export interface DataTableBlock {
+  title?: string;
+  headers: string[];
+  rows: string[][];
+}
+
 export interface MateriSection {
   heading: string;
   bullets: string[];
   skdi?: string;
+  items?: MateriBulletItem[];
+  table?: DataTableBlock;
 }
 
 export interface TopicDetail {
@@ -89,7 +103,7 @@ export type QuestionFocus =
   | 'epidemiologi'
   | 'etika';
 
-export type ReasoningSource = 'classification' | 'subtopic' | 'peer' | 'transcript';
+export type ReasoningSource = 'classification' | 'subtopic' | 'topic' | 'peer' | 'transcript';
 
 export interface Flashcard {
   id: string;
@@ -294,6 +308,7 @@ export interface ClassificationCard {
   specialties: string[];
   quickRule: string;
   bullets: string[];
+  tables?: DataTableBlock[];
 }
 
 export interface StudySlideNote {
