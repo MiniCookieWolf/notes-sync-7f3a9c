@@ -2,6 +2,7 @@ import type {
   ClassificationCard,
   Question,
   QuestionFocus,
+  QuestionQualityFilter,
   StudySubtopic,
   TopicDetail,
 } from './types';
@@ -38,11 +39,65 @@ export const UNCERTAIN_KEY_FLAGS = new Set([
 export function isKeyUncertain(q: Question): boolean {
   const ans = (q.answer || '').trim();
   if (!ans || !q.options?.[ans] || !q.answerVerified) return true;
-  return Boolean((q.flags || []).some((fl) => UNCERTAIN_KEY_FLAGS.has(fl)));
+  const flags = q.flags || [];
+  if (flags.some((fl) => UNCERTAIN_KEY_FLAGS.has(fl))) return true;
+  if (flags.includes('kunci_inferensi') && q.factCheck?.status !== 'verified_clinical') {
+    return true;
+  }
+  return false;
 }
 
 export function isKeyInferred(q: Question): boolean {
-  return !isKeyUncertain(q) && Boolean((q.flags || []).includes('kunci_inferensi'));
+  return (
+    Boolean((q.flags || []).includes('kunci_inferensi')) &&
+    q.factCheck?.status !== 'verified_clinical'
+  );
+}
+
+export function hasCompleteExplanation(q: Question): boolean {
+  const hasMain =
+    (q.explanationParagraphs?.length || 0) > 0 || (q.rationale || '').trim().length >= 40;
+  const optCount = Object.values(q.optionRationales || {}).filter(
+    (v) => typeof v === 'string' && v.trim().length >= 6
+  ).length;
+  return hasMain && optCount >= 2;
+}
+
+export function isQuestionQuizEligible(
+  q: Question,
+  opts: {
+    mode: 'cbt' | 'practice';
+    qualityFilter?: QuestionQualityFilter;
+    hiddenIds?: Set<string> | string[];
+  }
+): boolean {
+  const hiddenSet =
+    opts.hiddenIds instanceof Set
+      ? opts.hiddenIds
+      : opts.hiddenIds && opts.hiddenIds.length > 0
+        ? new Set(opts.hiddenIds)
+        : null;
+  if (hiddenSet && hiddenSet.has(q.id)) return false;
+
+  if (opts.mode === 'cbt') {
+    return q.activeForQuiz !== false && !isKeyUncertain(q) && Boolean(q.answerVerified);
+  }
+
+  const filter: QuestionQualityFilter = opts.qualityFilter || 'eligible';
+  if (filter === 'all') return true;
+  if (q.activeForQuiz === false) return false;
+  if (filter === 'eligible') return true;
+
+  if (filter === 'complete') {
+    return !isKeyUncertain(q) && hasCompleteExplanation(q);
+  }
+
+  // 'verified_clinical'
+  return (
+    !isKeyUncertain(q) &&
+    (q.factCheck?.status === 'verified_clinical' ||
+      (q.sourceProvider === 'LevelUpFlash' && hasCompleteExplanation(q)))
+  );
 }
 
 export interface MindflowOptionBreakdown {
@@ -71,6 +126,7 @@ export interface MindflowWhyAnswer {
   subtopicTitle?: string;
   subtopicSkdi?: string;
   subtopicSummary?: string;
+  materiSummary?: string;
   theoryPoint?: string;
   pathophysiology?: string;
   diagnostics: string[];
@@ -320,11 +376,15 @@ export function buildQuestionMindflow(
   }
 
   const theoryPoint = selectBestSubtopicPoint(studySubtopic, focusKey, effectiveAnsText, clues, q.stem || '');
-  const subtopicSummary = studySubtopic?.summary || q.materiSummary || undefined;
+  const subtopicSummary = studySubtopic?.summary || undefined;
+  const materiSummary = (q.materiSummary || '').trim() || undefined;
 
   const officialRat = (q.rationale || '').trim();
   const ansOptRat = (!keyUncertain && ansKey && q.optionRationales?.[ansKey]?.trim()) || '';
-  const enrichedReasoning = (!keyUncertain && (q.answerReasoning || '').trim()) || '';
+  const enrichedReasoning =
+    !keyUncertain && q.reasoningSource !== 'transcript'
+      ? (q.answerReasoning || '').trim()
+      : '';
 
   let conclusionText = '';
   let extraNote: string | undefined;
@@ -372,7 +432,7 @@ export function buildQuestionMindflow(
             ? 'Rujukan Slide Mediko'
             : conclusionSource === 'peer'
               ? 'Rujukan Konsep Diagnosis'
-              : 'Kutipan Kuliah Mediko';
+              : 'Ringkasan Pembahasan';
   } else if (theoryConcepts.length > 0 && theoryConcepts[0].matchedBullets.length > 0) {
     const lead = clues.length > 0 ? `Dari kata kunci (${clues.slice(0, 3).join(', ')}), ` : '';
     const suffix = ansText ? ` → Jadi jawabannya ${ansKey} (${ansText}).` : '';
@@ -414,6 +474,7 @@ export function buildQuestionMindflow(
     subtopicTitle: studySubtopic?.title || topic?.title,
     subtopicSkdi: studySubtopic?.skdi || topic?.skdi,
     subtopicSummary,
+    materiSummary,
     theoryPoint,
     pathophysiology: studySubtopic?.pathophysiology,
     diagnostics: studySubtopic?.diagnostics || [],

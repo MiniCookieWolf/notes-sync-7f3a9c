@@ -1,3 +1,4 @@
+import { isKeyUncertain } from './mindflow';
 import { addDaysISO, todayISO } from './storage';
 import type { Question, SRSRecord, SpecialtyMeta, UserProgress } from './types';
 
@@ -161,7 +162,13 @@ export function pickSmartMixQuestions(
   count: number,
   verifiedOnly = true
 ): Question[] {
-  const pool = verifiedOnly ? allQuestions.filter((q) => q.answerVerified) : allQuestions;
+  const hiddenSet = new Set(progress.hiddenQuestionIds || []);
+  const pool = allQuestions.filter((q) => {
+    if (q.activeForQuiz === false) return false;
+    if (hiddenSet.has(q.id)) return false;
+    if (verifiedOnly && (!q.answerVerified || isKeyUncertain(q))) return false;
+    return true;
+  });
   const today = todayISO();
   const specStats = computeSpecialtyStats(specialties, progress);
 

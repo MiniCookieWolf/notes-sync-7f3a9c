@@ -1,12 +1,12 @@
 {
   "generatedAt": "2026-12-21",
-  "dataVersion": "82e30a880426",
+  "dataVersion": "7abd2bc45dec",
   "totalQuestions": 29126,
   "extra2025TotalQuestions": 1221,
-  "verifiedQuestions": 27156,
-  "timestampedQuestions": 29121,
-  "exactTimestampQuestions": 29121,
-  "topicLinkedQuestions": 15541,
+  "verifiedQuestions": 25460,
+  "timestampedQuestions": 4648,
+  "exactTimestampQuestions": 1,
+  "topicLinkedQuestions": 15544,
   "aiOptimizedQuestions": 20589,
   "providers": {
     "Mediko": 10351,
@@ -32,13 +32,15 @@
       "color": "#ef4444",
       "questionCount": 2467,
       "extra2025Count": 248,
-      "verifiedCount": 2296,
-      "timestampedCount": 2467,
+      "verifiedCount": 2110,
+      "timestampedCount": 380,
       "flashcardCount": 69,
       "topicCount": 69,
       "studyTopicCount": 4,
       "studySubtopicCount": 9,
-      "classificationCount": 22
+      "classificationCount": 22,
+      "activeCount": 2531,
+      "quarantinedCount": 184
     },
     {
       "id": "kardiologi",
@@ -46,15 +48,17 @@
       "shortName": "Kardio",
       "weight": 6,
       "color": "#f43f5e",
-      "questionCount": 1779,
+      "questionCount": 1778,
       "extra2025Count": 180,
-      "verifiedCount": 1686,
-      "timestampedCount": 1777,
+      "verifiedCount": 1586,
+      "timestampedCount": 270,
       "flashcardCount": 52,
       "topicCount": 52,
       "studyTopicCount": 5,
       "studySubtopicCount": 11,
-      "classificationCount": 13
+      "classificationCount": 13,
+      "activeCount": 1854,
+      "quarantinedCount": 104
     },
     {
       "id": "pulmonologi",
@@ -64,13 +68,15 @@
       "color": "#0ea5e9",
       "questionCount": 1521,
       "extra2025Count": 30,
-      "verifiedCount": 1415,
-      "timestampedCount": 1520,
+      "verifiedCount": 1327,
+      "timestampedCount": 208,
       "flashcardCount": 35,
       "topicCount": 35,
       "studyTopicCount": 5,
       "studySubtopicCount": 12,
-      "classificationCount": 10
+      "classificationCount": 10,
+      "activeCount": 1430,
+      "quarantinedCount": 121
     },
     {
       "id": "geh",
@@ -78,15 +84,17 @@
       "shortName": "GEH",
       "weight": 6,
       "color": "#f59e0b",
-      "questionCount": 1629,
+      "questionCount": 1630,
       "extra2025Count": 86,
-      "verifiedCount": 1475,
-      "timestampedCount": 1629,
+      "verifiedCount": 1398,
+      "timestampedCount": 253,
       "flashcardCount": 35,
       "topicCount": 35,
       "studyTopicCount": 5,
       "studySubtopicCount": 12,
-      "classificationCount": 10
+      "classificationCount": 10,
+      "activeCount": 1559,
+      "quarantinedCount": 157
     },
     {
       "id": "endokrin",
@@ -94,15 +102,17 @@
       "shortName": "Endokrin",
       "weight": 5,
       "color": "#eab308",
-      "questionCount": 1382,
+      "questionCount": 1381,
       "extra2025Count": 85,
-      "verifiedCount": 1298,
-      "timestampedCount": 1382,
+      "verifiedCount": 1215,
+      "timestampedCount": 181,
       "flashcardCount": 35,
       "topicCount": 35,
       "studyTopicCount": 4,
       "studySubtopicCount": 9,
-      "classificationCount": 11
+      "classificationCount": 11,
+      "activeCount": 1382,
+      "quarantinedCount": 84
     },
     {
       "id": "nefrologi",
@@ -112,13 +122,15 @@
       "color": "#06b6d4",
       "questionCount": 879,
       "extra2025Count": 24,
-      "verifiedCount": 819,
-      "timestampedCount": 879,
+      "verifiedCount": 776,
+      "timestampedCount": 133,
       "flashcardCount": 35,
       "topicCount": 35,
       "studyTopicCount": 5,
       "studySubtopicCount": 9,
-      "classificationCount": 10
+      "classificationCount": 10,
+      "activeCount": 837,
+      "quarantinedCount": 66
     },
     {
       "id": "hematologi",
@@ -128,13 +140,15 @@
       "color": "#ec4899",
       "questionCount": 1248,
       "extra2025Count": 1,
-      "verifiedCount": 1153,
-      "timestampedCount": 1248,
+      "verifiedCount": 1093,
+      "timestampedCount": 207,
       "flashcardCount": 64,
       "topicCount": 64,
       "studyTopicCount": 4,
       "studySubtopicCount": 9,
-      "classificationCount": 5
+      "classificationCount": 5,
+      "activeCount": 1141,
+      "quarantinedCount": 108
     },
     {
       "id": "infeksi",
@@ -144,13 +158,15 @@
       "color": "#10b981",
       "questionCount": 1077,
       "extra2025Count": 80,
-      "verifiedCount": 973,
-      "timestampedCount": 1077,
+      "verifiedCount": 875,
+      "timestampedCount": 122,
       "flashcardCount": 35,
       "topicCount": 35,
       "studyTopicCount": 4,
       "studySubtopicCount": 11,
-      "classificationCount": 13
+      "classificationCount": 13,
+      "activeCount": 1039,
+      "quarantinedCount": 118
     },
     {
       "id": "neurologi",
@@ -160,13 +176,15 @@
       "color": "#8b5cf6",
       "questionCount": 1678,
       "extra2025Count": 0,
-      "verifiedCount": 1592,
-      "timestampedCount": 1678,
+      "verifiedCount": 1501,
+      "timestampedCount": 335,
       "flashcardCount": 70,
       "topicCount": 70,
       "studyTopicCount": 4,
       "studySubtopicCount": 10,
-      "classificationCount": 11
+      "classificationCount": 11,
+      "activeCount": 1595,
+      "quarantinedCount": 83
     },
     {
       "id": "psikiatri",
@@ -174,15 +192,17 @@
       "shortName": "Psikiatri",
       "weight": 5,
       "color": "#a855f7",
-      "questionCount": 1666,
+      "questionCount": 1667,
       "extra2025Count": 56,
-      "verifiedCount": 1535,
-      "timestampedCount": 1666,
+      "verifiedCount": 1445,
+      "timestampedCount": 327,
       "flashcardCount": 59,
       "topicCount": 59,
       "studyTopicCount": 4,
       "studySubtopicCount": 9,
-      "classificationCount": 6
+      "classificationCount": 6,
+      "activeCount": 1609,
+      "quarantinedCount": 114
     },
     {
       "id": "obgyn",
@@ -192,13 +212,15 @@
       "color": "#f472b6",
       "questionCount": 2403,
       "extra2025Count": 49,
-      "verifiedCount": 2243,
-      "timestampedCount": 2403,
+      "verifiedCount": 2088,
+      "timestampedCount": 360,
       "flashcardCount": 69,
       "topicCount": 69,
       "studyTopicCount": 4,
       "studySubtopicCount": 10,
-      "classificationCount": 12
+      "classificationCount": 12,
+      "activeCount": 2296,
+      "quarantinedCount": 156
     },
     {
       "id": "pediatri",
@@ -208,13 +230,15 @@
       "color": "#38bdf8",
       "questionCount": 1130,
       "extra2025Count": 0,
-      "verifiedCount": 1016,
-      "timestampedCount": 1130,
+      "verifiedCount": 937,
+      "timestampedCount": 156,
       "flashcardCount": 70,
       "topicCount": 70,
       "studyTopicCount": 5,
       "studySubtopicCount": 9,
-      "classificationCount": 25
+      "classificationCount": 25,
+      "activeCount": 1015,
+      "quarantinedCount": 115
     },
     {
       "id": "mata",
@@ -224,13 +248,15 @@
       "color": "#14b8a6",
       "questionCount": 2011,
       "extra2025Count": 113,
-      "verifiedCount": 1920,
-      "timestampedCount": 2011,
+      "verifiedCount": 1833,
+      "timestampedCount": 250,
       "flashcardCount": 70,
       "topicCount": 70,
       "studyTopicCount": 4,
       "studySubtopicCount": 9,
-      "classificationCount": 8
+      "classificationCount": 8,
+      "activeCount": 2003,
+      "quarantinedCount": 121
     },
     {
       "id": "tht",
@@ -240,13 +266,15 @@
       "color": "#2dd4bf",
       "questionCount": 1734,
       "extra2025Count": 56,
-      "verifiedCount": 1636,
-      "timestampedCount": 1734,
+      "verifiedCount": 1539,
+      "timestampedCount": 374,
       "flashcardCount": 70,
       "topicCount": 70,
       "studyTopicCount": 4,
       "studySubtopicCount": 9,
-      "classificationCount": 8
+      "classificationCount": 8,
+      "activeCount": 1678,
+      "quarantinedCount": 112
     },
     {
       "id": "integumen",
@@ -256,13 +284,15 @@
       "color": "#fb923c",
       "questionCount": 2364,
       "extra2025Count": 84,
-      "verifiedCount": 2239,
-      "timestampedCount": 2364,
+      "verifiedCount": 2115,
+      "timestampedCount": 427,
       "flashcardCount": 69,
       "topicCount": 69,
       "studyTopicCount": 4,
       "studySubtopicCount": 9,
-      "classificationCount": 8
+      "classificationCount": 8,
+      "activeCount": 2322,
+      "quarantinedCount": 126
     },
     {
       "id": "muskuloskeletal",
@@ -272,13 +302,15 @@
       "color": "#f97316",
       "questionCount": 924,
       "extra2025Count": 0,
-      "verifiedCount": 872,
-      "timestampedCount": 924,
+      "verifiedCount": 821,
+      "timestampedCount": 187,
       "flashcardCount": 35,
       "topicCount": 35,
       "studyTopicCount": 4,
       "studySubtopicCount": 9,
-      "classificationCount": 8
+      "classificationCount": 8,
+      "activeCount": 861,
+      "quarantinedCount": 63
     },
     {
       "id": "ikm",
@@ -288,13 +320,15 @@
       "color": "#64748b",
       "questionCount": 1820,
       "extra2025Count": 40,
-      "verifiedCount": 1706,
-      "timestampedCount": 1820,
+      "verifiedCount": 1563,
+      "timestampedCount": 336,
       "flashcardCount": 32,
       "topicCount": 32,
       "studyTopicCount": 4,
       "studySubtopicCount": 10,
-      "classificationCount": 8
+      "classificationCount": 8,
+      "activeCount": 1694,
+      "quarantinedCount": 166
     },
     {
       "id": "forensik",
@@ -304,20 +338,26 @@
       "color": "#94a3b8",
       "questionCount": 1414,
       "extra2025Count": 89,
-      "verifiedCount": 1319,
-      "timestampedCount": 1414,
+      "verifiedCount": 1238,
+      "timestampedCount": 142,
       "flashcardCount": 35,
       "topicCount": 35,
       "studyTopicCount": 4,
       "studySubtopicCount": 9,
-      "classificationCount": 6
+      "classificationCount": 6,
+      "activeCount": 1400,
+      "quarantinedCount": 103
     }
   ],
-  "studyLinkedQuestions": 19521,
-  "enrichedReasoningQuestions": 5910,
-  "distractorHintsQuestions": 7067,
-  "theoryImagesQuestions": 13137,
+  "studyLinkedQuestions": 19527,
+  "enrichedReasoningQuestions": 4615,
+  "distractorHintsQuestions": 7117,
+  "theoryImagesQuestions": 13101,
   "totalClassifications": 118,
   "totalStudyTopics": 77,
-  "totalStudySubtopics": 175
+  "totalStudySubtopics": 175,
+  "activeQuizQuestions": 28246,
+  "quarantinedQuestions": 2101,
+  "verifiedClinicalQuestions": 21,
+  "needsReviewQuestions": 3219
 }

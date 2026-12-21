@@ -38,6 +38,24 @@ export const FEEDBACK_CATEGORIES: FeedbackCategoryMeta[] = [
     placeholder: 'Contoh: Soal ini seharusnya masuk topik Hipertensi Urgensi, bukan Kardiologi...',
   },
   {
+    id: 'video_tidak_relevan',
+    label: 'Video tidak relevan',
+    shortTag: 'Video Tidak Relevan',
+    placeholder: 'Contoh: Video yang tertaut membahas topik berbeda / timestamp kurang tepat...',
+  },
+  {
+    id: 'gambar_bermasalah',
+    label: 'Gambar kosong/salah',
+    shortTag: 'Gambar Kosong/Salah',
+    placeholder: 'Contoh: Gambar soal/pembahasan tampak hitam, kosong, atau tidak sesuai kasus...',
+  },
+  {
+    id: 'kunci_inferensi',
+    label: 'Kunci inferensi meragukan',
+    shortTag: 'Kunci Inferensi',
+    placeholder: 'Jelaskan mengapa kunci hasil inferensi perlu dicek ulang berdasarkan guideline...',
+  },
+  {
     id: 'soal_media',
     label: 'Teks soal typo / opsi atau gambar bermasalah',
     shortTag: 'Teks/Opsi/Gambar Soal',
@@ -160,7 +178,7 @@ function doPost(e) {
 }`;
 
 export function getCategoryMeta(cat: FeedbackCategory): FeedbackCategoryMeta {
-  return FEEDBACK_CATEGORIES.find((c) => c.id === cat) || FEEDBACK_CATEGORIES[4];
+  return FEEDBACK_CATEGORIES.find((c) => c.id === cat) || FEEDBACK_CATEGORIES[FEEDBACK_CATEGORIES.length - 1];
 }
 
 export function formatWaktuWIB(date = new Date()): string {
@@ -190,6 +208,7 @@ function neutralizeFormulaPrefix(text: string): string {
 export function buildFormattedFeedback(params: {
   category: FeedbackCategory;
   suggestedAnswer?: string;
+  guidelineRef?: string;
   currentAnswer: string;
   answerVerified: boolean;
   message: string;
@@ -201,6 +220,7 @@ export function buildFormattedFeedback(params: {
 }): string {
   const meta = getCategoryMeta(params.category);
   const cleanMsg = params.message.replace(/\s+/g, ' ').trim();
+  const cleanGuideline = (params.guidelineRef || '').replace(/\s+/g, ' ').trim();
   const keyInfo = params.answerVerified
     ? `Kunci saat ini: ${params.currentAnswer || '-'}`
     : 'Belum ada kunci resmi';
@@ -208,12 +228,14 @@ export function buildFormattedFeedback(params: {
     params.category === 'kunci_salah' && params.suggestedAnswer
       ? `Saran kunci: ${params.suggestedAnswer}`
       : '';
+  const guidelinePart = cleanGuideline ? `Referensi/Guideline: ${cleanGuideline}` : '';
 
   const contextParts = [
     `[${meta.shortTag}]`,
     keyInfo,
     suggestion,
     `Catatan: ${cleanMsg}`,
+    guidelinePart,
   ].filter(Boolean);
 
   const metaParts = [
@@ -238,15 +260,18 @@ export function createFeedbackRecord(params: {
   studySubtopicId?: string;
   category: FeedbackCategory;
   suggestedAnswer?: string;
+  guidelineRef?: string;
   message: string;
   userName?: string;
 }): QuestionFeedbackRecord {
   const now = new Date();
   const rand = Math.random().toString(36).slice(2, 7).toUpperCase();
   const cleanMessage = params.message.trim();
+  const cleanGuideline = (params.guidelineRef || '').trim() || undefined;
   const formattedFeedback = buildFormattedFeedback({
     category: params.category,
     suggestedAnswer: params.suggestedAnswer,
+    guidelineRef: cleanGuideline,
     currentAnswer: params.currentAnswer,
     answerVerified: params.answerVerified,
     message: cleanMessage,
@@ -267,6 +292,7 @@ export function createFeedbackRecord(params: {
     currentAnswer: params.answerVerified ? params.currentAnswer : 'Belum ada kunci',
     category: params.category,
     suggestedAnswer: params.category === 'kunci_salah' ? params.suggestedAnswer : undefined,
+    guidelineRef: cleanGuideline,
     message: cleanMessage,
     formattedFeedback,
     status: 'pending',

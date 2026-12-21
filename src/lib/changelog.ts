@@ -14,6 +14,33 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '2.3.0',
+    date: '2026-12-21',
+    title: 'Implementasi Review Besar 30.347 Soal: Koreksi 29 Temuan Prioritas X!, Karantina & Kepercayaan UI',
+    changes: [
+      {
+        type: 'data',
+        text: 'Menyelesaikan seluruh 29 temuan prioritas X! (10 koreksi kunci klinis termasuk FDI-AGT26-TO05-122 Pentad Reynolds → D & pindah ke GEH, MDK-FEB26-2358fae5 RJP 30:2 → B, serta 9 koreksi/penulisan pembahasan + MDK-FEB26-dfc3042d & Q-49830097ba, penggabungan 3 duplikat korup via mergedInto & alias ID, serta karantina 7 record cacat), 9 perbaikan mismatch Bagian 5.3, dan pemindahan stase MDK-FEB26-a975584a → Psikiatri.',
+      },
+      {
+        type: 'pipeline',
+        text: 'Pembersihan bank menyeluruh (30.347 soal; 9.758/9.758 ID legacy terjaga 100%; 17.939 alias ID): mendeteksi 86 gambar hitam/kosong & mencabut 98 tautan gambar kosong (GB → 0), menghapus watermark/boilerplate FDI/Study Club/promo (P1 → 0) & kebocoran UI/typo (Y1), mencabut label exact_timestamp tidak terverifikasi (55.186 tautan video V0/V2/salah stase dipangkas, tersisa 5.469 video dengan 1 exact terverifikasi), menonaktifkan fallback transkrip kuliah sebagai pembahasan (T0/T1 → 0), menurunkan 1.709 kunci_inferensi (KI) menjadi belum terverifikasi, serta menggabungkan 60 duplikat persis & mengkarantina 10 duplikat konflik kunci.',
+      },
+      {
+        type: 'data',
+        text: 'Status audit jujur bank soal (dataVersion 7abd2bc45dec): 28.246 soal aktif untuk latihan & 2.101 dikarantina (tanpa_kunci 1.509, opsi_bermasalah 239, format_sct 211, duplikat_persis 59, butuh_gambar_kosong 55, duplikat_kunci_konflik 10, soal_tidak_valid 10, duplikat_korup 3, dll.). Rincian status review: 21 direview klinis (verified_clinical), 25.006 lolos pemeriksaan struktural (structural_ok), 3.219 perlu tinjauan lanjut (needs_review), dan 2.101 dikarantina — kami tidak mengklaim seluruh 30.347 soal telah diverifikasi klinis.',
+      },
+      {
+        type: 'fitur',
+        text: 'Upgrade kepercayaan & UX aplikasi: banner peringatan karantina di QuizSession & PembahasanCard, badge status jujur ("✓ Direview Klinis", "Hasil OCR — perlu verifikasi", "Pembahasan belum diverifikasi"), pengecualian otomatis soal karantina/K0/SCT/KI dari Simulasi CBT & Entrance Test, Filter Kualitas Soal di Bank Soal, tampilan materiSummary tanpa "0 bagian", pemberitahuan jujur saat rasional pengecoh kosong, label video jujur ("Pas di topik ini" hanya jika verified), sitasi guideline di Referensi, tombol Sembunyikan Soal + manajemennya di Pengaturan, serta 3 kategori baru + input guideline opsional di FeedbackModal.',
+      },
+      {
+        type: 'fix',
+        text: 'Memperbaiki overflow horizontal 11px pada halaman Pengaturan di layar 360px, memperluas resolusi deep-link ?q= agar mengikuti mergedInto & alias ID (mis. LAIN-UMUM-070a7e21 → Q-ada1d1b2f5), menambah regresi ketat T15 di qa_report.py --strict (seluruh T5–T15 lulus 0 pelanggaran, idempoten Run 1 = Run 2 0 delta), menaikkan cache PWA ke studypro-data-cache-v6 (eviksi v5), serta memperluas scripts/test-core.mjs menjadi 11/11 tes lulus.',
+      },
+    ],
+  },
+  {
     version: '2.2.0',
     date: '2026-12-21',
     title: 'Tabel Klasifikasi & Slide Responsif, Hierarki Materi Berindentasi & RSI 3 Iterasi (30.347 Soal)',

@@ -30,6 +30,7 @@ interface FeedbackModalProps {
   webhookConfigured: boolean;
   onClose: () => void;
   onSubmitFeedback: (record: QuestionFeedbackRecord) => Promise<QuestionFeedbackRecord>;
+  onHideQuestion?: (questionId: string) => void;
 }
 
 const OPTION_KEYS = ['A', 'B', 'C', 'D', 'E'] as const;
@@ -44,6 +45,7 @@ export function FeedbackModal({
   webhookConfigured,
   onClose,
   onSubmitFeedback,
+  onHideQuestion,
 }: FeedbackModalProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const noteRef = useRef<HTMLTextAreaElement | null>(null);
@@ -51,11 +53,14 @@ export function FeedbackModal({
 
   const headingId = useId();
   const noteId = useId();
+  const guidelineId = useId();
   const hintId = useId();
   const errorId = useId();
 
   const [category, setCategory] = useState<FeedbackCategory>('kunci_salah');
   const [suggestedAnswer, setSuggestedAnswer] = useState<string>('Tidak yakin');
+  const [guidelineRef, setGuidelineRef] = useState('');
+  const [hideAfterSubmit, setHideAfterSubmit] = useState(false);
   const [message, setMessage] = useState('');
   const [noteEdited, setNoteEdited] = useState(false);
   const [noteTouched, setNoteTouched] = useState(false);
@@ -73,6 +78,8 @@ export function FeedbackModal({
     if (!open) return;
     setCategory('kunci_salah');
     setSuggestedAnswer('Tidak yakin');
+    setGuidelineRef('');
+    setHideAfterSubmit(false);
     setMessage('');
     setNoteEdited(false);
     setNoteTouched(false);
@@ -147,11 +154,15 @@ export function FeedbackModal({
         studySubtopicId: question.studySubtopicId,
         category,
         suggestedAnswer: category === 'kunci_salah' ? suggestedAnswer : undefined,
+        guidelineRef,
         message,
         userName,
       });
 
       const saved = await onSubmitFeedback(draft);
+      if (hideAfterSubmit && onHideQuestion) {
+        onHideQuestion(question.id);
+      }
       setSubmittedRecord(saved);
       if (saved.status === 'sent') {
         setStatusMessage(
@@ -572,6 +583,44 @@ export function FeedbackModal({
                   <span className={`font-mono ${mutedText}`}>{message.length}/1000</span>
                 </div>
               </div>
+
+              {/* Optional Guideline Reference */}
+              <div className="space-y-1">
+                <label htmlFor={guidelineId} className="block text-xs font-bold">
+                  Usulan sumber / guideline (opsional)
+                </label>
+                <input
+                  id={guidelineId}
+                  name="guidelineRef"
+                  type="text"
+                  maxLength={240}
+                  value={guidelineRef}
+                  onChange={(e) => setGuidelineRef(e.target.value)}
+                  placeholder="Mis. Tokyo Guidelines 2018, PERKENI 2021, PNPK..."
+                  className={`w-full rounded-xl border px-3 py-2 text-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 ${inputSurface}`}
+                />
+              </div>
+
+              {/* Optional Hide Question Checkbox */}
+              {onHideQuestion && (
+                <label
+                  className={`flex cursor-pointer items-start gap-2.5 rounded-xl border px-3 py-2.5 text-xs ${
+                    dark
+                      ? 'border-slate-800 bg-slate-950/60 text-slate-200'
+                      : 'border-slate-200 bg-slate-50 text-slate-800'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={hideAfterSubmit}
+                    onChange={(e) => setHideAfterSubmit(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 shrink-0 accent-emerald-600"
+                  />
+                  <span className="leading-snug">
+                    Sembunyikan soal ini dari latihan saya sampai diperbaiki
+                  </span>
+                </label>
+              )}
 
               {/* Action Buttons */}
               <div className="flex items-center justify-end gap-2 pt-1">

@@ -267,6 +267,12 @@ test('parseMarkdownTableBlock extracts pipe tables and leaves plain prose intact
   assert.deepEqual(parseMarkdownTableBlock(proseOnly), [{ kind: 'text', text: proseOnly }]);
 });
 
+const {
+  buildQuestionMindflow,
+  isKeyUncertain,
+  isQuestionQuizEligible,
+} = await import('../src/lib/mindflow.ts');
+
 test('rowMatchesHighlight highlights only Hipertensi Urgensi row for Captopril 25 mg SL', () => {
   const table1Rows = [
     ['Normal', '< 120', '< 80', 'JNC 7'],
@@ -285,4 +291,119 @@ test('rowMatchesHighlight highlights only Hipertensi Urgensi row for Captopril 2
   assert.equal(t2Hits[0][0], 'Hipertensi Urgensi');
 });
 
+test('v2.3.0: isKeyUncertain treats kunci_inferensi as uncertain unless clinically verified', () => {
+  const base = {
+    id: 'Q-KI-1',
+    specialty: 'ipd',
+    sourceBatch: '2026',
+    sourceCategory: 'try_out',
+    sourceFile: 'test.pdf',
+    stem: 'Pasien demam.',
+    options: { A: 'Opsi A', B: 'Opsi B', C: 'Opsi C', D: 'Opsi D', E: 'Opsi E' },
+    answer: 'A',
+    answerVerified: true,
+    rationale: '',
+    optionRationales: {},
+    materiSummary: '',
+    keywords: [],
+    videos: [],
+  };
 
+  assert.equal(isKeyUncertain({ ...base, flags: ['kunci_inferensi'] }), true);
+  assert.equal(
+    isKeyUncertain({
+      ...base,
+      flags: ['kunci_inferensi'],
+      factCheck: { status: 'verified_clinical', guidelineSource: 'PAPDI' },
+    }),
+    false
+  );
+  assert.equal(isKeyUncertain({ ...base, flags: [], answerVerified: false }), true);
+});
+
+test('v2.3.0: isQuestionQuizEligible blocks quarantined, K0, SCT, KI, and hidden items from CBT', () => {
+  const mk = (overrides = {}) => ({
+    id: 'Q-EL-1',
+    specialty: 'bedah',
+    sourceBatch: '2026',
+    sourceCategory: 'try_out',
+    sourceFile: 'test.pdf',
+    stem: 'Pasien nyeri perut kanan bawah.',
+    options: { A: 'A', B: 'B', C: 'C', D: 'D', E: 'E' },
+    answer: 'B',
+    answerVerified: true,
+    activeForQuiz: true,
+    rationale: 'Penjelasan panjang klinis mengenai apendisitis akut dan Alvarado score.',
+    optionRationales: { A: 'Kurang tepat', B: 'Benar', C: 'Tidak sesuai' },
+    materiSummary: '',
+    keywords: [],
+    videos: [],
+    ...overrides,
+  });
+
+  // Clean question passes CBT and all practice filters
+  const clean = mk();
+  assert.equal(isQuestionQuizEligible(clean, { mode: 'cbt' }), true);
+  assert.equal(isQuestionQuizEligible(clean, { mode: 'practice', qualityFilter: 'complete' }), true);
+
+  // Hidden question blocked everywhere
+  assert.equal(isQuestionQuizEligible(clean, { mode: 'cbt', hiddenIds: ['Q-EL-1'] }), false);
+  assert.equal(
+    isQuestionQuizEligible(clean, { mode: 'practice', qualityFilter: 'all', hiddenIds: ['Q-EL-1'] }),
+    false
+  );
+
+  // Quarantined (e.g. SCT) blocked from CBT and default practice, allowed in 'all'
+  const sct = mk({ id: 'Q-SCT', activeForQuiz: false, quarantineReason: 'format_sct' });
+  assert.equal(isQuestionQuizEligible(sct, { mode: 'cbt' }), false);
+  assert.equal(isQuestionQuizEligible(sct, { mode: 'practice', qualityFilter: 'eligible' }), false);
+  assert.equal(isQuestionQuizEligible(sct, { mode: 'practice', qualityFilter: 'all' }), true);
+
+  // K0 (unverified key) blocked from CBT
+  const k0 = mk({ id: 'Q-K0', answerVerified: false });
+  assert.equal(isQuestionQuizEligible(k0, { mode: 'cbt' }), false);
+
+  // KI (inferred key without clinical verification) blocked from CBT
+  const ki = mk({ id: 'Q-KI', flags: ['kunci_inferensi'] });
+  assert.equal(isQuestionQuizEligible(ki, { mode: 'cbt' }), false);
+
+  // Verified clinical passes verified_clinical filter
+  const vc = mk({
+    id: 'Q-VC',
+    factCheck: { status: 'verified_clinical', guidelineSource: 'Tokyo Guidelines 2018' },
+  });
+  assert.equal(
+    isQuestionQuizEligible(vc, { mode: 'practice', qualityFilter: 'verified_clinical' }),
+    true
+  );
+  assert.equal(
+    isQuestionQuizEligible(clean, { mode: 'practice', qualityFilter: 'verified_clinical' }),
+    false
+  );
+});
+
+test('v2.3.0: buildQuestionMindflow never uses transcript reasoning as conclusionText and exposes materiSummary', () => {
+  const q = {
+    id: 'Q-TR-1',
+    specialty: 'ipd',
+    sourceBatch: '2026',
+    sourceCategory: 'try_out',
+    sourceFile: 'test.pdf',
+    stem: 'Pasien sesak napas.',
+    options: { A: 'Asma', B: 'PPOK', C: 'Edema paru', D: 'Efusi pleura', E: 'Pneumotoraks' },
+    answer: 'A',
+    answerVerified: true,
+    rationale: '',
+    optionRationales: {},
+    answerReasoning: 'ya jadi kalau kita lihat di slide berikutnya ini guys...',
+    reasoningSource: 'transcript',
+    materiSummary: 'Ringkasan singkat patofisiologi asma bronkial.',
+    keywords: [],
+    videos: [],
+  };
+
+  const mf = buildQuestionMindflow(q, 'A', {}, null, null);
+  assert.equal(mf.whyAnswer.source === 'transcript', false);
+  assert.equal(mf.whyAnswer.conclusionText.includes('slide berikutnya ini guys'), false);
+  assert.equal(mf.whyAnswer.materiSummary, 'Ringkasan singkat patofisiologi asma bronkial.');
+});

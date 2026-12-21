@@ -14,6 +14,7 @@ import {
   Download,
   ExternalLink,
   Eye,
+  EyeOff,
   FileSpreadsheet,
   HardDriveDownload,
   History,
@@ -80,6 +81,7 @@ interface SettingsPageProps {
   onSyncFeedbackQueue?: () => Promise<{ attempted: number; sent: number; failed: number }>;
   onDeleteFeedback?: (id: string) => void;
   onClearSentFeedbacks?: () => void;
+  onClearHiddenQuestions?: () => void;
   registerBackHandler?: (fn: (() => boolean) | null) => void;
   onBack: () => void;
 }
@@ -140,6 +142,7 @@ export function SettingsPage({
   onSyncFeedbackQueue,
   onDeleteFeedback,
   onClearSentFeedbacks,
+  onClearHiddenQuestions,
   registerBackHandler,
   onBack,
 }: SettingsPageProps) {
@@ -502,7 +505,7 @@ export function SettingsPage({
   };
 
   return (
-    <div className="space-y-4 pb-6">
+    <div className="max-w-full space-y-4 overflow-x-hidden pb-6">
       <div className="flex items-center justify-between">
         <button
           onClick={onBack}
@@ -1059,7 +1062,7 @@ export function SettingsPage({
             </button>
 
             <pre
-              className={`max-h-40 overflow-auto rounded-lg border p-2.5 text-[10px] leading-relaxed font-mono ${
+              className={`max-h-40 w-full max-w-full min-w-0 overflow-auto rounded-lg border p-2.5 text-[10px] leading-relaxed font-mono ${
                 dark
                   ? 'border-slate-800 bg-slate-950 text-slate-300'
                   : 'border-slate-200 bg-white text-slate-800'
@@ -1258,16 +1261,16 @@ export function SettingsPage({
         <div className="border-t border-slate-800/50" />
 
         <div className="flex items-center justify-between gap-3 py-2">
-          <div className="flex items-center gap-3">
-            <div className={`rounded-xl p-2 ${dark ? 'bg-slate-800' : 'bg-slate-100'} text-amber-400`}>
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <div className={`shrink-0 rounded-xl p-2 ${dark ? 'bg-slate-800' : 'bg-slate-100'} text-amber-400`}>
               <Type className="h-4 w-4" />
             </div>
-            <div>
+            <div className="min-w-0">
               <p className="text-xs font-bold">Ukuran Teks Soal</p>
               <p className="text-[11px] text-slate-400">Atur kenyamanan baca di layar HP</p>
             </div>
           </div>
-          <div className={`flex rounded-xl p-1 ${dark ? 'bg-slate-950' : 'bg-slate-100'}`}>
+          <div className={`flex shrink-0 rounded-xl p-1 ${dark ? 'bg-slate-950' : 'bg-slate-100'}`}>
             {(['normal', 'large'] as const).map((sz) => (
               <button
                 key={sz}
@@ -1283,6 +1286,37 @@ export function SettingsPage({
               </button>
             ))}
           </div>
+        </div>
+
+        <div className="border-t border-slate-800/50" />
+
+        <div
+          className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border p-2.5 ${
+            dark ? 'border-slate-800 bg-slate-950/60' : 'border-slate-200 bg-slate-50'
+          }`}
+        >
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
+            <div className={`shrink-0 rounded-xl p-2 ${dark ? 'bg-slate-800' : 'bg-slate-100'} text-slate-400`}>
+              <EyeOff className="h-4 w-4" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-bold">
+                Soal Disembunyikan ({progress.hiddenQuestionIds?.length || 0})
+              </p>
+              <p className="text-[11px] text-slate-400 leading-snug">
+                Soal yang kamu sembunyikan tidak akan muncul di latihan.
+              </p>
+            </div>
+          </div>
+          {(progress.hiddenQuestionIds?.length || 0) > 0 && onClearHiddenQuestions && (
+            <button
+              type="button"
+              onClick={onClearHiddenQuestions}
+              className="shrink-0 rounded-xl bg-cyan-600 px-3 py-1.5 text-[11px] font-extrabold text-white"
+            >
+              Tampilkan kembali semua
+            </button>
+          )}
         </div>
 
         <div className="border-t border-slate-800/50" />
@@ -1321,17 +1355,17 @@ export function SettingsPage({
         </p>
 
         <div className="flex items-center justify-between gap-3 py-1.5">
-          <div className="flex items-center gap-3">
-            <div className={`rounded-xl p-2 ${dark ? 'bg-slate-800' : 'bg-slate-100'} text-cyan-400`}>
+          <div className="flex min-w-0 items-center gap-3">
+            <div className={`shrink-0 rounded-xl p-2 ${dark ? 'bg-slate-800' : 'bg-slate-100'} text-cyan-400`}>
               <User className="h-4 w-4" />
             </div>
-            <span className="text-xs font-bold">Nama Panggilan</span>
+            <span className="truncate text-xs font-bold">Nama Panggilan</span>
           </div>
           <input
             type="text"
             value={progress.settings.userName}
             onChange={(e) => onUpdateSettings({ userName: e.target.value })}
-            className={`w-40 rounded-xl border px-3 py-1.5 text-xs font-semibold text-right ${
+            className={`w-36 min-w-0 rounded-xl border px-3 py-1.5 text-xs font-semibold text-right ${
               dark ? 'border-slate-700 bg-slate-950 text-white' : 'border-slate-300 bg-slate-50 text-slate-900'
             }`}
           />
@@ -1369,8 +1403,8 @@ export function SettingsPage({
         </p>
 
         <form onSubmit={handleSavePin} className="space-y-2 py-1">
-          <div className="flex items-center gap-2">
-            <div className={`rounded-xl p-2 ${dark ? 'bg-slate-800' : 'bg-slate-100'} text-rose-400`}>
+          <div className="flex min-w-0 items-center gap-2">
+            <div className={`shrink-0 rounded-xl p-2 ${dark ? 'bg-slate-800' : 'bg-slate-100'} text-rose-400`}>
               <KeyRound className="h-4 w-4" />
             </div>
             <input
@@ -1383,13 +1417,13 @@ export function SettingsPage({
                 setPinSavedMsg('');
               }}
               placeholder="Ganti PIN baru (4–8 angka)"
-              className={`flex-1 rounded-xl border px-3 py-2 text-xs font-semibold ${
+              className={`min-w-0 flex-1 rounded-xl border px-3 py-2 text-xs font-semibold ${
                 dark ? 'border-slate-700 bg-slate-950 text-white' : 'border-slate-300 bg-slate-50 text-slate-900'
               }`}
             />
             <button
               type="submit"
-              className="rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white"
+              className="shrink-0 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white"
             >
               Simpan
             </button>
@@ -1461,7 +1495,7 @@ export function SettingsPage({
               Riwayat Update
             </p>
           </div>
-          <div className="flex items-center gap-1.5 text-[10px] font-mono">
+          <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
             <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 font-bold text-emerald-400">
               v{APP_VERSION}
             </span>

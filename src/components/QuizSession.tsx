@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   Bookmark,
@@ -57,6 +58,7 @@ interface QuizSessionProps {
     prevCorrect?: boolean
   ) => void;
   onToggleBookmark: (questionId: string) => void;
+  onToggleHideQuestion?: (questionId: string) => void;
   onSaveNote: (questionId: string, note: string) => void;
   onToggleStudied?: (subtopicId: string) => void;
   onSubmitFeedback?: (record: QuestionFeedbackRecord) => Promise<QuestionFeedbackRecord>;
@@ -78,6 +80,7 @@ export function QuizSession({
   onRecordAnswer,
   onAdjustSrsRating,
   onToggleBookmark,
+  onToggleHideQuestion,
   onSaveNote,
   onToggleStudied,
   onSubmitFeedback,
@@ -609,6 +612,29 @@ export function QuizSession({
           </div>
         )}
 
+        {/* Quarantine Banner */}
+        {q.activeForQuiz === false && (
+          <div
+            role="alert"
+            className={`flex items-start gap-2.5 rounded-2xl border p-3.5 text-xs leading-relaxed ${
+              dark
+                ? 'border-rose-500/50 bg-rose-950/35 text-rose-100'
+                : 'border-rose-300 bg-rose-50 text-rose-950'
+            }`}
+          >
+            <AlertTriangle className={`mt-0.5 h-4 w-4 shrink-0 ${dark ? 'text-rose-300' : 'text-rose-700'}`} />
+            <div>
+              <p className="font-extrabold">
+                ⚠️ Soal ini sedang dikarantina / diperbaiki
+                {q.quarantineReason ? ` (${q.quarantineReason})` : ''}
+              </p>
+              <p className={`mt-0.5 text-[11px] ${dark ? 'text-rose-200/90' : 'text-rose-900/90'}`}>
+                Jangan dijadikan acuan ujian. Soal ini otomatis dikecualikan dari Simulasi CBT &amp; latihan default.
+              </p>
+            </div>
+          </div>
+        )}
+
         {/* Specialty + Source Badges & Actions */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -864,11 +890,13 @@ export function QuizSession({
             srsSnapshot={snapshotByIdx[idx]}
             savedNote={progress.notes[q.id] || ''}
             questionFeedbacks={questionFeedbacks}
+            isHidden={Boolean(progress.hiddenQuestionIds?.includes(q.id))}
             onRate={handleManualRating}
             onSaveNote={(note) => onSaveNote(q.id, note)}
             onZoomImage={(url) => setZoomImage(url)}
             onOpenResource={setActiveResource}
             onOpenFeedback={onSubmitFeedback ? () => setFeedbackModalOpen(true) : undefined}
+            onToggleHide={onToggleHideQuestion ? () => onToggleHideQuestion(q.id) : undefined}
           />
         )}
       </main>
@@ -1043,6 +1071,7 @@ export function QuizSession({
           webhookConfigured={feedbackWebhookConfigured}
           onClose={() => setFeedbackModalOpen(false)}
           onSubmitFeedback={onSubmitFeedback}
+          onHideQuestion={onToggleHideQuestion}
         />
       )}
     </div>

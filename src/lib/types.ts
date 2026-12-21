@@ -7,6 +7,8 @@ export interface VideoRef {
   url: string;
   snippet: string;
   matchType: 'exact_timestamp' | 'topic_timestamp' | 'specialty_video';
+  verified?: boolean;
+  overlapWords?: number;
 }
 
 export interface MateriBulletItem {
@@ -91,6 +93,32 @@ export interface Question {
   image?: string | null;
   alsoIn?: string[];
   videos: VideoRef[];
+  activeForQuiz?: boolean;
+  quarantineReason?: string;
+  mergedInto?: string;
+  reviewStatus?: ReviewStatus;
+  factCheck?: FactCheckInfo;
+}
+
+export type ReviewStatus =
+  | 'verified_clinical'
+  | 'structural_ok'
+  | 'needs_review'
+  | 'quarantined';
+
+export type QuestionQualityFilter =
+  | 'eligible'
+  | 'complete'
+  | 'verified_clinical'
+  | 'all';
+
+export interface FactCheckInfo {
+  status: 'verified_clinical' | 'needs_review' | 'quarantined';
+  guidelineSource?: string;
+  guidelineYear?: number | string;
+  reviewedBy?: string;
+  reviewedAt?: string;
+  notes?: string;
 }
 
 export type QuestionFocus =
@@ -131,12 +159,18 @@ export interface SpecialtyMeta {
   studyTopicCount?: number;
   studySubtopicCount?: number;
   classificationCount?: number;
+  activeCount?: number;
+  quarantinedCount?: number;
 }
 
 export interface ManifestData {
   generatedAt: string;
   dataVersion?: string;
   totalQuestions: number;
+  activeQuizQuestions?: number;
+  quarantinedQuestions?: number;
+  verifiedClinicalQuestions?: number;
+  needsReviewQuestions?: number;
   extra2025TotalQuestions?: number;
   verifiedQuestions: number;
   timestampedQuestions: number;
@@ -279,6 +313,7 @@ export interface UserProgress {
   flashcardSrs: Record<string, SRSRecord>;
   bookmarks: string[];
   notes: Record<string, string>;
+  hiddenQuestionIds?: string[];
   studiedSubtopics?: Record<string, string>;
   feedbackQueue?: QuestionFeedbackRecord[];
   dailyLogs: Record<string, DailyLog>;
@@ -415,6 +450,9 @@ export type FeedbackCategory =
   | 'kunci_salah'
   | 'pembahasan_kurang'
   | 'materi_tidak_cocok'
+  | 'video_tidak_relevan'
+  | 'gambar_bermasalah'
+  | 'kunci_inferensi'
   | 'soal_media'
   | 'lainnya';
 
@@ -430,6 +468,7 @@ export interface QuestionFeedbackRecord {
   currentAnswer: string;
   category: FeedbackCategory;
   suggestedAnswer?: string;
+  guidelineRef?: string;
   message: string;
   formattedFeedback: string;
   status: FeedbackSyncStatus;

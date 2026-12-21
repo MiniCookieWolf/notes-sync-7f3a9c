@@ -6,12 +6,15 @@ import {
   CheckCircle2,
   ChevronDown,
   ExternalLink,
+  Eye,
+  EyeOff,
   Image as ImageIcon,
   Layers,
   MessageSquarePlus,
   MessageSquareWarning,
   Play,
   PlayCircle,
+  ShieldCheck,
   Sparkles,
   XCircle,
   ZoomIn,
@@ -43,11 +46,13 @@ interface PembahasanCardProps {
   srsSnapshot?: SRSRecord;
   savedNote: string;
   questionFeedbacks?: QuestionFeedbackRecord[];
+  isHidden?: boolean;
   onRate: (rating: SRSRating) => void;
   onSaveNote: (note: string) => void;
   onZoomImage: (url: string) => void;
   onOpenResource?: (target: StudyResourceTarget) => void;
   onOpenFeedback?: () => void;
+  onToggleHide?: () => void;
 }
 
 /** Safe React inline markdown renderer (**bold**, *italic*) without dangerouslySetInnerHTML. */
@@ -232,11 +237,13 @@ export function PembahasanCard({
   srsSnapshot,
   savedNote,
   questionFeedbacks = [],
+  isHidden = false,
   onRate,
   onSaveNote,
   onZoomImage,
   onOpenResource,
   onOpenFeedback,
+  onToggleHide,
 }: PembahasanCardProps) {
   const [showNoteBox, setShowNoteBox] = useState(false);
   const [noteDraft, setNoteDraft] = useState(savedNote);
@@ -324,10 +331,11 @@ export function PembahasanCard({
   }
   const galleryImages = Array.from(galleryMap.values());
 
-  // Videos sorted by exact_timestamp first, max 2 (Seksi 6)
-  const videoPriority = (m: string) => (m === 'exact_timestamp' ? 0 : m === 'topic_timestamp' ? 1 : 2);
+  // Videos sorted by verified exact_timestamp first, max 2 (Seksi 6)
+  const videoPriority = (v: (typeof q.videos)[number]) =>
+    v.verified ? 0 : v.matchType === 'exact_timestamp' ? 1 : v.matchType === 'topic_timestamp' ? 2 : 3;
   const topVideos = [...(q.videos || [])]
-    .sort((a, b) => videoPriority(a.matchType) - videoPriority(b.matchType))
+    .sort((a, b) => videoPriority(a) - videoPriority(b))
     .slice(0, 2);
 
   const skdiBadge =
@@ -343,19 +351,33 @@ export function PembahasanCard({
     ...relatedSubtopics.filter((r) => r.id !== studySubtopic?.id),
   ];
 
-  // Spec §3 origin badge: hidden for 'sumber' or verified explanation
-  const originBadge =
-    !q.explanationVerified && q.explanationOrigin === 'ai'
-      ? { label: '✨ Penjelasan AI — belum diverifikasi', tone: 'amber' as const }
-      : !q.explanationVerified && q.explanationOrigin === 'campuran'
-        ? { label: '✨ Dirapikan AI dari pembahasan sumber', tone: 'slate' as const }
+  // Honest verification badges (v2.3.0)
+  const isVerifiedClinical = q.factCheck?.status === 'verified_clinical';
+  const isOcr = Boolean((q.flags || []).includes('teks_ocr'));
+  const originBadge = isVerifiedClinical
+    ? { label: '✓ Direview Klinis', tone: 'emerald' as const }
+    : isOcr
+      ? { label: 'Hasil OCR — perlu verifikasi', tone: 'amber' as const }
+      : !q.explanationVerified
+        ? q.explanationOrigin === 'ai'
+          ? { label: '✨ Penjelasan AI — belum diverifikasi', tone: 'amber' as const }
+          : { label: 'Pembahasan belum diverifikasi', tone: 'slate' as const }
         : null;
 
+  const materiSummaryText = whyAnswer.materiSummary || '';
+  const showMateriSummary =
+    Boolean(materiSummaryText) &&
+    extraSlideSections.length === 0 &&
+    !topicSections.some((sec) =>
+      (sec.bullets || []).some((b) => b.toLowerCase().includes(materiSummaryText.slice(0, 28).toLowerCase()))
+    );
+  const shortMateriCount =
+    extraSlideSections.length +
+    topicSections.length +
+    (showMateriSummary ? 1 : 0);
+
   const hasShortMateri =
-    extraSlideSections.length > 0 ||
-    topicSections.length > 0 ||
-    allMnemonics.length > 0 ||
-    Boolean(q.materiSummary && !whyAnswer.subtopicSummary);
+    shortMateriCount > 0 || allMnemonics.length > 0;
 
   const hasConclusion =
     Boolean(q.explanationParagraphs && q.explanationParagraphs.length > 0) ||
@@ -368,7 +390,28 @@ export function PembahasanCard({
         dark ? 'border-slate-800 bg-slate-900/95 text-slate-100' : 'border-slate-200 bg-white text-slate-900'
       }`}
     >
-      {/* Top Meta Bar: Origin corner badge + SKDI + Focus */}
+      {/* Quarantine Warning Banner inside PembahasanCard */}
+      {q.activeForQuiz === false && (
+        <div
+          role="alert"
+          className={`flex items-start gap-2 rounded-2xl border p-3 text-xs leading-relaxed ${
+            dark
+              ? 'border-rose-500/50 bg-rose-950/35 text-rose-100'
+              : 'border-rose-300 bg-rose-50 text-rose-950'
+          }`}
+        >
+          <AlertTriangle className={`mt-0.5 h-4 w-4 shrink-0 ${dark ? 'text-rose-300' : 'text-rose-700'}`} />
+          <span>
+            <strong>
+              ⚠️ Soal ini sedang dikarantina / diperbaiki
+              {q.quarantineReason ? ` (${q.quarantineReason})` : ''}
+            </strong>{' '}
+            — jangan dijadikan acuan ujian.
+          </span>
+        </div>
+      )}
+
+      {/* Top Meta Bar: Origin/Review corner badge + SKDI + Focus */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
           {skdiBadge && (
@@ -391,16 +434,21 @@ export function PembahasanCard({
 
         {originBadge && (
           <span
-            className={`rounded-lg px-2 py-0.5 text-[10px] font-bold ${
-              originBadge.tone === 'amber'
+            className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[10px] font-bold ${
+              originBadge.tone === 'emerald'
                 ? dark
-                  ? 'bg-amber-500/20 text-amber-200 border border-amber-500/35'
-                  : 'bg-amber-50 text-amber-900 border border-amber-300'
-                : dark
-                  ? 'bg-slate-800 text-slate-300'
-                  : 'bg-slate-100 text-slate-700'
+                  ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-500/40'
+                  : 'bg-emerald-50 text-emerald-800 border border-emerald-300'
+                : originBadge.tone === 'amber'
+                  ? dark
+                    ? 'bg-amber-500/20 text-amber-200 border border-amber-500/35'
+                    : 'bg-amber-50 text-amber-900 border border-amber-300'
+                  : dark
+                    ? 'bg-slate-800 text-slate-300 border border-slate-700'
+                    : 'bg-slate-100 text-slate-700 border border-slate-300'
             }`}
           >
+            {originBadge.tone === 'emerald' && <ShieldCheck className="h-3 w-3 shrink-0" />}
             {originBadge.label}
           </span>
         )}
@@ -712,7 +760,9 @@ export function PembahasanCard({
               >
                 <span className="flex items-center gap-1.5">
                   <Layers className="h-3.5 w-3.5" />
-                  Materi singkat ({extraSlideSections.length + topicSections.length} bagian)
+                  {shortMateriCount > 0
+                    ? `Materi singkat (${shortMateriCount} bagian)`
+                    : 'Jembatan keledai / Mnemonic'}
                 </span>
                 <ChevronDown className="h-4 w-4 shrink-0" />
               </summary>
@@ -731,6 +781,18 @@ export function PembahasanCard({
                         {mn}
                       </span>
                     ))}
+                  </div>
+                )}
+
+                {showMateriSummary && (
+                  <div
+                    className={`rounded-xl border p-2.5 text-xs leading-relaxed whitespace-pre-line ${
+                      dark
+                        ? 'border-cyan-500/25 bg-slate-900/70 text-slate-200'
+                        : 'border-cyan-200 bg-white text-slate-800'
+                    }`}
+                  >
+                    {renderInlineMarkdown(materiSummaryText)}
                   </div>
                 )}
 
@@ -823,6 +885,18 @@ export function PembahasanCard({
             })}
           </div>
 
+          {whyOthersWrong.wrongOptions.length === 0 && (
+            <p
+              className={`rounded-xl border px-3 py-2 text-[11px] leading-relaxed ${
+                dark
+                  ? 'border-slate-800 bg-slate-900/60 text-slate-400'
+                  : 'border-slate-200 bg-white text-slate-600'
+              }`}
+            >
+              Penjelasan alasan masing-masing opsi pengecoh belum tersedia untuk soal ini.
+            </p>
+          )}
+
           {whyOthersWrong.pitfalls.length > 0 && (
             <div
               className={`rounded-xl border p-3 space-y-1 text-xs leading-relaxed ${
@@ -913,12 +987,12 @@ export function PembahasanCard({
               const playerKey = `${q.id}-${v.videoId}-${vi}`;
               const isPlaying = Boolean(playingVideos[playerKey]);
               const watchUrl = v.url || `https://www.youtube.com/watch?v=${v.videoId}&t=${v.startSec}s`;
-              const matchLabel =
-                v.matchType === 'exact_timestamp'
-                  ? 'Pas di topik ini'
-                  : v.matchType === 'topic_timestamp'
-                    ? 'Topik terkait'
-                    : 'Video bidang';
+              const isVerifiedVideo = v.verified === true;
+              const matchLabel = isVerifiedVideo
+                ? 'Pas di topik ini'
+                : v.matchType === 'topic_timestamp' || v.matchType === 'exact_timestamp'
+                  ? 'Video terkait (perlu verifikasi)'
+                  : 'Video bidang (umum)';
 
               return (
                 <div
@@ -978,7 +1052,7 @@ export function PembahasanCard({
                       </div>
                       <span
                         className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                          v.matchType === 'exact_timestamp'
+                          isVerifiedVideo
                             ? dark
                               ? 'bg-emerald-500/20 text-emerald-300'
                               : 'bg-emerald-100 text-emerald-800'
@@ -1020,21 +1094,61 @@ export function PembahasanCard({
         </div>
       )}
 
-      {/* === SEKSI 7: 📚 Referensi (sembunyikan bila kosong) === */}
-      {q.references && q.references.length > 0 && (
+      {/* === SEKSI 7: 📚 Referensi & Review Klinis (sembunyikan bila kosong) === */}
+      {((q.references && q.references.length > 0) || q.factCheck) && (
         <div
-          className={`space-y-1.5 rounded-2xl border p-3.5 ${
+          className={`space-y-2 rounded-2xl border p-3.5 ${
             dark ? 'border-slate-800 bg-slate-950/50' : 'border-slate-200 bg-slate-50'
           }`}
         >
           <h3 className={`text-xs font-extrabold tracking-wide ${dark ? 'text-slate-200' : 'text-slate-800'}`}>
             📚 Referensi
           </h3>
-          <ul className={`list-disc pl-5 space-y-0.5 text-[11px] leading-relaxed ${dark ? 'text-slate-300' : 'text-slate-700'}`}>
-            {q.references.map((ref, idx) => (
-              <li key={idx}>{ref}</li>
-            ))}
-          </ul>
+          {q.references && q.references.length > 0 && (
+            <ul className={`list-disc pl-5 space-y-0.5 text-[11px] leading-relaxed ${dark ? 'text-slate-300' : 'text-slate-700'}`}>
+              {q.references.map((ref, idx) => (
+                <li key={idx}>{ref}</li>
+              ))}
+            </ul>
+          )}
+          {q.factCheck && (
+            <div
+              className={`rounded-xl border p-2.5 text-[11px] leading-relaxed space-y-0.5 ${
+                q.factCheck.status === 'verified_clinical'
+                  ? dark
+                    ? 'border-emerald-500/30 bg-emerald-950/25 text-emerald-100'
+                    : 'border-emerald-200 bg-emerald-50 text-emerald-950'
+                  : dark
+                    ? 'border-slate-700 bg-slate-900/70 text-slate-200'
+                    : 'border-slate-200 bg-white text-slate-800'
+              }`}
+            >
+              <p className="font-extrabold">
+                {q.factCheck.status === 'verified_clinical'
+                  ? '✓ Status Review: Direview Klinis'
+                  : q.factCheck.status === 'quarantined'
+                    ? '⚠️ Status Review: Dikarantina'
+                    : 'Status Review: Perlu Verifikasi'}
+              </p>
+              {q.factCheck.guidelineSource && (
+                <p>
+                  <span className="opacity-80">Guideline:</span>{' '}
+                  <strong>
+                    {q.factCheck.guidelineSource}
+                    {q.factCheck.guidelineYear ? ` (${q.factCheck.guidelineYear})` : ''}
+                  </strong>
+                </p>
+              )}
+              {(q.factCheck.reviewedBy || q.factCheck.reviewedAt) && (
+                <p className="opacity-85">
+                  {q.factCheck.reviewedBy ? `Reviewer: ${q.factCheck.reviewedBy}` : ''}
+                  {q.factCheck.reviewedBy && q.factCheck.reviewedAt ? ' • ' : ''}
+                  {q.factCheck.reviewedAt || ''}
+                </p>
+              )}
+              {q.factCheck.notes && <p className="opacity-90">{q.factCheck.notes}</p>}
+            </div>
+          )}
         </div>
       )}
 
@@ -1043,7 +1157,7 @@ export function PembahasanCard({
         {q.asalSoal ? ` • Recall: ${q.asalSoal}` : ''}
       </p>
 
-      {/* Catatan Pribadi & Feedback Pembahasan */}
+      {/* Catatan Pribadi, Sembunyikan Soal & Feedback Pembahasan */}
       <div className="space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           {!showNoteBox ? (
@@ -1064,37 +1178,67 @@ export function PembahasanCard({
             <span />
           )}
 
-          {onOpenFeedback && (
-            <button
-              type="button"
-              onClick={onOpenFeedback}
-              className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors ${
-                dark
-                  ? 'border-amber-500/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
-                  : 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
-              }`}
-            >
-              <MessageSquareWarning className="h-3.5 w-3.5 shrink-0" />
-              <span>Beri Feedback Pembahasan</span>
-              {questionFeedbacks.length > 0 && (
-                <span
-                  className={`rounded-md px-1.5 py-0.5 text-[10px] font-extrabold ${
-                    questionFeedbacks.every((fb) => fb.status === 'sent')
-                      ? dark
-                        ? 'bg-emerald-500/25 text-emerald-200'
-                        : 'bg-emerald-200 text-emerald-900'
-                      : dark
-                        ? 'bg-amber-500/30 text-amber-100'
-                        : 'bg-amber-200 text-amber-950'
-                  }`}
-                >
-                  {questionFeedbacks.every((fb) => fb.status === 'sent')
-                    ? 'Terkirim ✓'
-                    : `${questionFeedbacks.length} Antrean`}
-                </span>
-              )}
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {onToggleHide && (
+              <button
+                type="button"
+                onClick={onToggleHide}
+                className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-bold transition-colors ${
+                  isHidden
+                    ? dark
+                      ? 'border-cyan-500/40 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25'
+                      : 'border-cyan-300 bg-cyan-50 text-cyan-900 hover:bg-cyan-100'
+                    : dark
+                      ? 'border-slate-700 bg-slate-800/80 text-slate-300 hover:bg-slate-700'
+                      : 'border-slate-300 bg-slate-100 text-slate-700 hover:bg-slate-200'
+                }`}
+              >
+                {isHidden ? (
+                  <>
+                    <Eye className="h-3.5 w-3.5 shrink-0" />
+                    <span>Batalkan sembunyi</span>
+                  </>
+                ) : (
+                  <>
+                    <EyeOff className="h-3.5 w-3.5 shrink-0" />
+                    <span>Sembunyikan soal</span>
+                  </>
+                )}
+              </button>
+            )}
+
+            {onOpenFeedback && (
+              <button
+                type="button"
+                onClick={onOpenFeedback}
+                className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors ${
+                  dark
+                    ? 'border-amber-500/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+                    : 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                }`}
+              >
+                <MessageSquareWarning className="h-3.5 w-3.5 shrink-0" />
+                <span>Beri Feedback Pembahasan</span>
+                {questionFeedbacks.length > 0 && (
+                  <span
+                    className={`rounded-md px-1.5 py-0.5 text-[10px] font-extrabold ${
+                      questionFeedbacks.every((fb) => fb.status === 'sent')
+                        ? dark
+                          ? 'bg-emerald-500/25 text-emerald-200'
+                          : 'bg-emerald-200 text-emerald-900'
+                        : dark
+                          ? 'bg-amber-500/30 text-amber-100'
+                          : 'bg-amber-200 text-amber-950'
+                    }`}
+                  >
+                    {questionFeedbacks.every((fb) => fb.status === 'sent')
+                      ? 'Terkirim ✓'
+                      : `${questionFeedbacks.length} Antrean`}
+                  </span>
+                )}
+              </button>
+            )}
+          </div>
         </div>
 
         {showNoteBox && (

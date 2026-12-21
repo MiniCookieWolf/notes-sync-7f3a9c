@@ -11,6 +11,7 @@ import {
   sendFeedbackToSheet,
   validateFeedbackWebhookUrl,
 } from './lib/feedback';
+import { isQuestionQuizEligible } from './lib/mindflow';
 import { migrateProgress } from './lib/migrate';
 import { ENTRANCE_QUESTIONS_PER_SPECIALTY } from './lib/motivation';
 import {
@@ -39,6 +40,7 @@ import type {
   IdMapData,
   ManifestData,
   QuestionFeedbackRecord,
+  QuestionQualityFilter,
   QuizSessionConfig,
   SRSRecord,
   StudyPlanConfig,
@@ -281,14 +283,31 @@ export default function App() {
         deepLinkHandledRef.current = true;
         const byId = new Map(allQ.map((q) => [q.id, q]));
         const qAliases = idMap?.aliases?.q || {};
-        const found = ids
-          .map((id) => {
-            const direct = byId.get(id);
-            if (direct) return direct;
-            const resolved = qAliases[id];
-            return resolved ? byId.get(resolved) : undefined;
-          })
-          .filter((item): item is NonNullable<typeof item> => Boolean(item));
+        const seenResolved = new Set<string>();
+        const found: typeof allQ = [];
+        for (const rawId of ids) {
+          let curId = rawId;
+          let resolvedQ = byId.get(curId);
+          for (let hop = 0; hop < 4; hop += 1) {
+            const nextFromMerge = resolvedQ?.mergedInto;
+            const nextFromAlias = !resolvedQ ? qAliases[curId] : undefined;
+            const nextId =
+              nextFromMerge && nextFromMerge !== curId
+                ? nextFromMerge
+                : nextFromAlias && nextFromAlias !== curId
+                  ? nextFromAlias
+                  : undefined;
+            if (!nextId) break;
+            const candidate = byId.get(nextId);
+            if (!candidate) break;
+            curId = nextId;
+            resolvedQ = candidate;
+          }
+          if (resolvedQ && !seenResolved.has(resolvedQ.id)) {
+            seenResolved.add(resolvedQ.id);
+            found.push(resolvedQ);
+          }
+        }
         if (found.length > 0) {
           setSession({
             title: `Tinjau Soal (${found.length})`,
@@ -653,6 +672,24 @@ export default function App() {
     }));
   }, []);
 
+  const handleToggleHideQuestion = useCallback((questionId: string) => {
+    setProgress((prev) => {
+      const cur = prev.hiddenQuestionIds || [];
+      const exists = cur.includes(questionId);
+      return {
+        ...prev,
+        hiddenQuestionIds: exists ? cur.filter((id) => id !== questionId) : [...cur, questionId],
+      };
+    });
+  }, []);
+
+  const handleClearHiddenQuestions = useCallback(() => {
+    setProgress((prev) => ({
+      ...prev,
+      hiddenQuestionIds: [],
+    }));
+  }, []);
+
   useEffect(() => {
     if (!unlocked || !isOnline || !validFeedbackWebhookUrl || !hasUnsyncedFeedback) return;
     const syncKey = `${unlocked}:${isOnline}:${validFeedbackWebhookUrl}`;
@@ -665,6 +702,7 @@ export default function App() {
     count: number;
     filter: 'smart' | 'all' | 'unseen' | 'wrong' | 'bookmarked';
     activeRecall: boolean;
+    qualityFilter?: QuestionQualityFilter;
     title?: string;
   }) => {
     if (!manifest) return;
@@ -674,7 +712,12 @@ export default function App() {
         manifest.specialties.map((s) => s.id),
         Boolean(progress.settings.includeExtra2025)
       );
-      let pool = allQ.filter((q) => q.answerVerified);
+      const qFilter: QuestionQualityFilter = opts.qualityFilter || 'eligible';
+      const hiddenIds = progress.hiddenQuestionIds || [];
+      const eligible = allQ.filter((q) =>
+        isQuestionQuizEligible(q, { mode: 'practice', qualityFilter: qFilter, hiddenIds })
+      );
+      let pool = eligible;
       if (opts.filter === 'unseen') {
         pool = shuffleArray(pool.filter((q) => !progress.srs[q.id]));
       } else if (opts.filter === 'wrong') {
@@ -682,14 +725,20 @@ export default function App() {
       } else if (opts.filter === 'bookmarked') {
         pool = shuffleArray(allQ.filter((q) => progress.bookmarks.includes(q.id)));
       } else if (opts.filter === 'smart') {
-        pool = pickSmartMixQuestions(allQ, progress, manifest.specialties, opts.count, true);
+        pool = pickSmartMixQuestions(
+          eligible,
+          progress,
+          manifest.specialties,
+          opts.count,
+          qFilter !== 'all'
+        );
       } else {
         pool = shuffleArray(pool);
       }
 
       setSession({
         title: opts.title || 'Latihan Random UKMPPD',
-        subtitle: `${opts.count} Soal`,
+        subtitle: `${Math.min(opts.count, pool.length)} Soal`,
         questions: pool.slice(0, opts.count),
         mode: 'practice',
         activeRecallFirst: opts.activeRecall,
@@ -704,6 +753,7 @@ export default function App() {
     count: number;
     categoryFilter: string;
     activeRecall: boolean;
+    qualityFilter?: QuestionQualityFilter;
   }) => {
     if (!manifest) return;
     setLoadingQuiz(true);
@@ -712,26 +762,32 @@ export default function App() {
         opts.specialtyId,
         Boolean(progress.settings.includeExtra2025)
       );
-      let pool = qs;
+      const qFilter: QuestionQualityFilter = opts.qualityFilter || 'eligible';
+      const hiddenIds = progress.hiddenQuestionIds || [];
+      let pool = qs.filter((q) =>
+        isQuestionQuizEligible(q, { mode: 'practice', qualityFilter: qFilter, hiddenIds })
+      );
       let filterLabel = opts.categoryFilter;
       if (opts.categoryFilter === 'extra_2025') {
-        const filtered = qs.filter((q) => q.sourceYear === 2025);
+        const filtered = pool.filter((q) => q.sourceYear === 2025);
         if (filtered.length > 0) pool = filtered;
         filterLabel = 'Extra Materi 2025';
       } else if (opts.categoryFilter.startsWith('provider:')) {
         const provName = opts.categoryFilter.slice('provider:'.length);
-        const filtered = qs.filter((q) => (q.sourceProvider || 'Mediko') === provName);
+        const filtered = pool.filter((q) => (q.sourceProvider || 'Mediko') === provName);
         if (filtered.length > 0) pool = filtered;
         filterLabel = `Penyedia: ${provName}`;
       } else if (opts.categoryFilter !== 'all') {
-        const filtered = qs.filter((q) => q.sourceCategory === opts.categoryFilter);
+        const filtered = pool.filter((q) => q.sourceCategory === opts.categoryFilter);
         if (filtered.length > 0) pool = filtered;
       }
-      if (opts.categoryFilter !== 'jawara' && opts.categoryFilter !== 'ukomnas') {
-        const verified = pool.filter((q) => q.answerVerified);
-        if (verified.length > 0) pool = verified;
-      }
-      const picked = pickSmartMixQuestions(pool, progress, manifest.specialties, opts.count, false);
+      const picked = pickSmartMixQuestions(
+        pool,
+        progress,
+        manifest.specialties,
+        opts.count,
+        false
+      );
       const specName = manifest.specialties.find((s) => s.id === opts.specialtyId)?.shortName || opts.specialtyId;
       setSession({
         title: `Bidang ${specName}`,
@@ -762,13 +818,17 @@ export default function App() {
     setLoadingQuiz(true);
     try {
       const qs = await loadSpecialtyQuestions(specialty, false);
+      const hiddenIds = progress.hiddenQuestionIds || [];
+      const eligible = qs.filter((q) =>
+        isQuestionQuizEligible(q, { mode: 'practice', qualityFilter: 'eligible', hiddenIds })
+      );
       const idSet = new Set(subtopic.questionIds || []);
-      let pool = qs.filter((q) => idSet.has(q.id) && q.answerVerified);
+      let pool = eligible.filter((q) => idSet.has(q.id) && q.answerVerified);
       if (pool.length === 0) {
-        pool = qs.filter((q) => q.studySubtopicId === subtopic.id && q.answerVerified);
+        pool = eligible.filter((q) => q.studySubtopicId === subtopic.id && q.answerVerified);
       }
       if (pool.length === 0) {
-        pool = qs.filter((q) => q.answerVerified).slice(0, 15);
+        pool = eligible.filter((q) => q.answerVerified).slice(0, 15);
       }
       const specName = manifest.specialties.find((s) => s.id === specialty)?.shortName || specialty;
       setSession({
@@ -853,13 +913,22 @@ export default function App() {
         }
       }
 
+      const hiddenIds = progress.hiddenQuestionIds || [];
       const picked: typeof allQ = [];
       for (const s of manifest.specialties) {
-        const verified = allQ.filter((q) => q.specialty === s.id && q.answerVerified);
+        const verified = allQ.filter(
+          (q) =>
+            q.specialty === s.id &&
+            isQuestionQuizEligible(q, { mode: 'cbt', hiddenIds })
+        );
         const pool =
           verified.length >= ENTRANCE_QUESTIONS_PER_SPECIALTY
             ? verified
-            : allQ.filter((q) => q.specialty === s.id);
+            : allQ.filter(
+                (q) =>
+                  q.specialty === s.id &&
+                  isQuestionQuizEligible(q, { mode: 'practice', qualityFilter: 'eligible', hiddenIds })
+              );
         picked.push(...shuffleArray(pool).slice(0, ENTRANCE_QUESTIONS_PER_SPECIALTY));
       }
       const shuffled = shuffleArray(picked);
@@ -975,7 +1044,10 @@ export default function App() {
         manifest.specialties.map((s) => s.id),
         Boolean(progress.settings.includeExtra2025)
       );
-      const verified = allQ.filter((q) => q.answerVerified);
+      const hiddenIds = progress.hiddenQuestionIds || [];
+      const verified = allQ.filter((q) =>
+        isQuestionQuizEligible(q, { mode: 'cbt', hiddenIds })
+      );
       // Proportional blueprint sampling using normalized weights & largest remainder (T10)
       const specs = manifest.specialties;
       const totalWeight = specs.reduce((acc, s) => acc + s.weight, 0) || 100;
@@ -1124,6 +1196,7 @@ export default function App() {
               : [...p.bookmarks, id],
           }))
         }
+        onToggleHideQuestion={handleToggleHideQuestion}
         onSaveNote={(id, note) =>
           setProgress((p) => ({
             ...p,
@@ -1338,6 +1411,7 @@ export default function App() {
             onSyncFeedbackQueue={handleSyncPendingFeedbacks}
             onDeleteFeedback={handleDeleteFeedback}
             onClearSentFeedbacks={handleClearSentFeedbacks}
+            onClearHiddenQuestions={handleClearHiddenQuestions}
             registerBackHandler={registerModalBackHandler}
             onBack={() => setShowSettings(false)}
           />

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { ClipboardCheck, Clock, Play, Shuffle, Sparkles, Stethoscope, Trophy } from 'lucide-react';
 import { ENTRANCE_QUESTIONS_PER_SPECIALTY } from '../lib/motivation';
 import { computeSpecialtyStats } from '../lib/srs';
-import type { ManifestData, UserProgress } from '../lib/types';
+import type { ManifestData, QuestionQualityFilter, UserProgress } from '../lib/types';
 
 interface QuizHubPageProps {
   manifest: ManifestData;
@@ -12,16 +12,25 @@ interface QuizHubPageProps {
     count: number;
     filter: 'smart' | 'all' | 'unseen' | 'wrong' | 'bookmarked';
     activeRecall: boolean;
+    qualityFilter?: QuestionQualityFilter;
   }) => void;
   onStartSpecialty: (opts: {
     specialtyId: string;
     count: number;
     categoryFilter: string;
     activeRecall: boolean;
+    qualityFilter?: QuestionQualityFilter;
   }) => void;
   onStartCbt: (count: number) => void;
   onStartEntranceTest: () => void;
 }
+
+const QUALITY_FILTERS: Array<{ id: QuestionQualityFilter; label: string; desc: string }> = [
+  { id: 'eligible', label: 'Layak Latihan (Default)', desc: 'Kecualikan soal karantina & tersembunyi' },
+  { id: 'complete', label: 'Pembahasan Lengkap', desc: 'Kunci pasti + rasional utama & ≥2 opsi' },
+  { id: 'verified_clinical', label: 'Terverifikasi / LevelUpFlash', desc: 'Direview klinis atau pembahasan lengkap LevelUpFlash' },
+  { id: 'all', label: 'Semua (Termasuk Perlu Review)', desc: 'Tampilkan seluruh bank kecuali soal disembunyikan' },
+];
 
 const SOURCE_FILTERS = [
   { id: 'all', label: 'Semua Sumber' },
@@ -60,6 +69,7 @@ export function QuizHubPage({
   const [randomFilter, setRandomFilter] = useState<'smart' | 'all' | 'unseen' | 'wrong' | 'bookmarked'>('smart');
   const [specCount, setSpecCount] = useState(15);
   const [categoryFilter, setCategoryFilter] = useState('all');
+  const [qualityFilter, setQualityFilter] = useState<QuestionQualityFilter>('eligible');
   const [activeRecall, setActiveRecall] = useState(progress.settings.activeRecallDefault);
 
   useEffect(() => {
@@ -150,34 +160,57 @@ export function QuizHubPage({
       {/* Sub-tab 1: 18 Specialties */}
       {subTab === 'specialty' && (
         <div className="space-y-3">
-          {/* Controls: Question count & Source filter */}
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-1 rounded-xl bg-slate-900/70 p-1">
-              {[10, 15, 30, 50].map((c) => (
-                <button
-                  key={c}
-                  onClick={() => setSpecCount(c)}
-                  className={`rounded-lg px-2.5 py-1 text-xs font-bold ${
-                    specCount === c ? 'bg-emerald-600 text-white' : 'text-slate-400'
-                  }`}
-                >
-                  {c} Soal
-                </button>
-              ))}
+          {/* Controls: Question count, Source filter & Quality filter */}
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1 rounded-xl bg-slate-900/70 p-1">
+                {[10, 15, 30, 50].map((c) => (
+                  <button
+                    key={c}
+                    onClick={() => setSpecCount(c)}
+                    className={`rounded-lg px-2.5 py-1 text-xs font-bold ${
+                      specCount === c ? 'bg-emerald-600 text-white' : 'text-slate-400'
+                    }`}
+                  >
+                    {c} Soal
+                  </button>
+                ))}
+              </div>
+              <select
+                aria-label="Filter Sumber Soal"
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+                className={`flex-1 min-w-[140px] rounded-xl border px-3 py-1.5 text-xs font-semibold ${
+                  dark ? 'border-slate-800 bg-slate-900 text-slate-200' : 'border-slate-200 bg-white text-slate-800'
+                }`}
+              >
+                {availableFilters.map((sf) => (
+                  <option key={sf.id} value={sf.id}>
+                    {sf.label}
+                  </option>
+                ))}
+              </select>
             </div>
-            <select
-              value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
-              className={`flex-1 rounded-xl border px-3 py-1.5 text-xs font-semibold ${
-                dark ? 'border-slate-800 bg-slate-900 text-slate-200' : 'border-slate-200 bg-white text-slate-800'
-              }`}
-            >
-              {availableFilters.map((sf) => (
-                <option key={sf.id} value={sf.id}>
-                  {sf.label}
-                </option>
-              ))}
-            </select>
+
+            <div className="flex items-center gap-2">
+              <label htmlFor="quality-filter-spec" className="shrink-0 text-[11px] font-bold text-slate-400">
+                Filter Kualitas Soal:
+              </label>
+              <select
+                id="quality-filter-spec"
+                value={qualityFilter}
+                onChange={(e) => setQualityFilter(e.target.value as QuestionQualityFilter)}
+                className={`flex-1 min-w-0 rounded-xl border px-3 py-1.5 text-xs font-semibold ${
+                  dark ? 'border-slate-800 bg-slate-900 text-slate-200' : 'border-slate-200 bg-white text-slate-800'
+                }`}
+              >
+                {QUALITY_FILTERS.map((qf) => (
+                  <option key={qf.id} value={qf.id}>
+                    {qf.label}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 gap-2.5">
@@ -192,6 +225,7 @@ export function QuizHubPage({
                       count: specCount,
                       categoryFilter,
                       activeRecall,
+                      qualityFilter,
                     })
                   }
                   className={`flex cursor-pointer items-center justify-between rounded-2xl border p-3.5 transition active:scale-[0.99] ${
@@ -320,8 +354,35 @@ export function QuizHubPage({
             </div>
           </div>
 
+          <div>
+            <label htmlFor="quality-filter-random" className="mb-1.5 block text-xs font-bold text-slate-400">
+              Filter Kualitas Soal
+            </label>
+            <select
+              id="quality-filter-random"
+              value={qualityFilter}
+              onChange={(e) => setQualityFilter(e.target.value as QuestionQualityFilter)}
+              className={`w-full rounded-xl border px-3 py-2 text-xs font-semibold ${
+                dark ? 'border-slate-800 bg-slate-950/60 text-slate-200' : 'border-slate-200 bg-white text-slate-800'
+              }`}
+            >
+              {QUALITY_FILTERS.map((qf) => (
+                <option key={qf.id} value={qf.id}>
+                  {qf.label} — {qf.desc}
+                </option>
+              ))}
+            </select>
+          </div>
+
           <button
-            onClick={() => onStartRandom({ count: randomCount, filter: randomFilter, activeRecall })}
+            onClick={() =>
+              onStartRandom({
+                count: randomCount,
+                filter: randomFilter,
+                activeRecall,
+                qualityFilter,
+              })
+            }
             className="flex w-full items-center justify-center gap-2 rounded-xl bg-cyan-600 py-3.5 text-sm font-extrabold text-white shadow-lg shadow-cyan-600/25 active:scale-[0.98]"
           >
             <Shuffle className="h-4 w-4" /> Mulai Latihan Random ({randomCount} Soal)
