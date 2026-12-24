@@ -331,11 +331,11 @@ export function PembahasanCard({
   }
   const galleryImages = Array.from(galleryMap.values());
 
-  // Videos sorted by verified exact_timestamp first, max 2 (Seksi 6)
+  // Videos sorted by verified exact_timestamp first, then highest overlapWords, max 2 (Seksi 6)
   const videoPriority = (v: (typeof q.videos)[number]) =>
     v.verified ? 0 : v.matchType === 'exact_timestamp' ? 1 : v.matchType === 'topic_timestamp' ? 2 : 3;
   const topVideos = [...(q.videos || [])]
-    .sort((a, b) => videoPriority(a) - videoPriority(b))
+    .sort((a, b) => videoPriority(a) - videoPriority(b) || (b.overlapWords || 0) - (a.overlapWords || 0))
     .slice(0, 2);
 
   const skdiBadge =

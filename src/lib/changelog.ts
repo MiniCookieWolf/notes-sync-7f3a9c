@@ -14,6 +14,25 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '2.3.1',
+    date: '2026-12-24',
+    title: 'Pemulihan Cerdas Clip Video Pembahasan (28.117 Soal / 48.016 Clip)',
+    changes: [
+      {
+        type: 'fix',
+        text: 'Memulihkan clip video pembahasan yang terhapus akibat filter v2.3.0 yang terlalu ketat (sebelumnya turun menjadi 4.648 soal / 5.469 clip). Filter relevansi cerdas baru di review_v230.py kini mencocokkan stem + opsi jawaban + rationale + explanationParagraphs + keywords + materiSummary + judul slide terhadap snippet & kata kunci chapter, termasuk istilah medis pendek (LAD, ICS, EKG, DM, TB, HIV, PPOK, RJP, dll.) dengan daftar stopword percakapan/judul stase yang diperketat.',
+      },
+      {
+        type: 'data',
+        text: 'Hasil pemulihan dari backup backup/pre-v2.3.0-review (dataVersion 52c00d3fa427, idempoten Run 1 = Run 2 0 delta, 9.758/9.758 ID legacy terjaga 100%): 28.117/30.347 soal (92,7%; 27.120 soal 2026) kembali memiliki 48.016 clip video relevan, sementara 12.639 clip beda stase atau 0 kecocokan tetap dipangkas (termasuk video tidak relevan pada MDK-FEB26-2358fae5 tetap bersih dan Q-9df19fa860 tetap menjaga 1 exact_timestamp terverifikasi).',
+      },
+      {
+        type: 'fitur',
+        text: 'Mengurutkan clip video pada PembahasanCard berdasarkan status verifikasi lalu skor kecocokan overlapWords tertinggi, tetap menggunakan label jujur "Video terkait (perlu verifikasi)" (label "Pas di topik ini" hanya untuk verified: true), dan menaikkan cache data PWA ke studypro-data-cache-v7 (eviksi v6) agar seluruh perangkat langsung memuat data video yang telah dipulihkan.',
+      },
+    ],
+  },
+  {
     version: '2.3.0',
     date: '2026-12-21',
     title: 'Implementasi Review Besar 30.347 Soal: Koreksi 29 Temuan Prioritas X!, Karantina & Kepercayaan UI',
