@@ -1,4 +1,4 @@
-export const APP_VERSION = '2.3.2';
+export const APP_VERSION = '2.3.3';
 
 // Stealth public repo storing Releases & latest APK metadata
 export const UPDATE_REPO = 'MiniCookieWolf/notes-sync-7f3a9c';

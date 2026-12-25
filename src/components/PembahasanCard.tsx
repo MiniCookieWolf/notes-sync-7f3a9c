@@ -1041,7 +1041,7 @@ export function PembahasanCard({
                   </div>
 
                   <div className="space-y-1.5 p-3">
-                    <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="flex flex-col gap-1.5 sm:flex-row sm:items-start sm:justify-between sm:gap-2">
                       <div className="min-w-0 flex-1">
                         <p className={`text-xs font-extrabold ${dark ? 'text-rose-100' : 'text-rose-950'}`}>
                           {v.title}
@@ -1051,7 +1051,7 @@ export function PembahasanCard({
                         </p>
                       </div>
                       <span
-                        className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                        className={`shrink-0 self-start rounded-full px-2 py-0.5 text-[10px] font-bold ${
                           isVerifiedVideo
                             ? dark
                               ? 'bg-emerald-500/20 text-emerald-300'

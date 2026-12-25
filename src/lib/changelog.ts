@@ -14,6 +14,25 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '2.3.3',
+    date: '2026-12-25',
+    title: 'Integrasi 29/30 Transkrip, Chapter & Timestamp Pembahasan UKDI CORNER FEBRUARI SORE 2027',
+    changes: [
+      {
+        type: 'data',
+        text: 'Mengintegrasikan 29/30 transkrip Bahasa Indonesia (11.463 segmen waktu) dari playlist UKDI CORNER FEBRUARI SORE 2027 (PLKgufAGSfYo4) ke videos_index.json sehingga menghasilkan 672 chapter lengkap dengan kata kunci TF-IDF dan timestamp yang dapat dicari di tab Materi → Video (dataVersion 79d0149a3efd). 1 video masih belum memiliki transkrip (LsCA-W_U1jA — 23 MS Dermatovenerologi 2, status hasTranscript: false) dan dapat ditambahkan kapan saja.',
+      },
+      {
+        type: 'fitur',
+        text: 'Pencocokan inkremental non-destruktif menambahkan 31.915 clip video relevan pada 22.961 soal (contoh: Q-5a62b0c280 kini menempatkan 04 MS Kardiologi di posisi teratas dengan overlapWords 5). Total cakupan video meningkat menjadi 29.575/30.347 soal (97,5%; 28.445 soal bank 2026 bertimestamp) dengan 79.931 clip total dan batas maksimal 4 clip terkuat per soal (semua verified tetap terjaga).',
+      },
+      {
+        type: 'fix',
+        text: 'Seluruh 9.758/9.758 ID legacy, patch klinis v2.3.0 (MDK-FEB26-2358fae5 tetap 0 video, Q-9df19fa860 tetap menjaga 1 exact_timestamp terverifikasi), dan label jujur "Video terkait (perlu verifikasi)" dipertahankan 100% (unverified exact_timestamp: 0, T5–T15 lulus 0 pelanggaran, idempotensi Pass 2 = 0 update / 0 clip baru). Cache data PWA dinaikkan ke studypro-data-cache-v9 (eviksi v8).',
+      },
+    ],
+  },
+  {
     version: '2.3.2',
     date: '2026-12-25',
     title: 'Penambahan Playlist Video UKDI CORNER FEBRUARI SORE 2027 (30 Video)',
