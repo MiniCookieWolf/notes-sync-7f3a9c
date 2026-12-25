@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-24",
-  "dataVersion": "52c00d3fa427",
+  "generatedAt": "2026-12-25",
+  "dataVersion": "02feb2be8f3d",
   "totalQuestions": 29126,
   "extra2025TotalQuestions": 1221,
   "verifiedQuestions": 25460,
@@ -21,8 +21,8 @@
   },
   "totalFlashcards": 939,
   "totalTopics": 939,
-  "totalVideos": 144,
-  "totalPlaylists": 14,
+  "totalVideos": 174,
+  "totalPlaylists": 15,
   "specialties": [
     {
       "id": "bedah",

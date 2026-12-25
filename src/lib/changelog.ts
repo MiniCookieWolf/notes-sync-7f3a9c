@@ -14,6 +14,25 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '2.3.2',
+    date: '2026-12-25',
+    title: 'Penambahan Playlist Video UKDI CORNER FEBRUARI SORE 2027 (30 Video)',
+    changes: [
+      {
+        type: 'data',
+        text: 'Menambahkan seluruh 30 video dari playlist UKDI CORNER FEBRUARI SORE 2027 (PLKgufAGSfYo4, diurutkan 01–30 lengkap dengan durasi akurat H:MM:SS dan tautan YouTube) ke tab Materi → Video sehingga total katalog meningkat menjadi 15 playlist / 174 video (dataVersion 02feb2be8f3d). Seluruh 30.347 soal, perbaikan klinis v2.3.0, dan 48.016 clip video v2.3.1 tetap utuh tanpa diubah.',
+      },
+      {
+        type: 'pipeline',
+        text: 'Menambahkan skrip inkremental non-destruktif add_youtube_playlist.py (mendukung mode metadata maupun pencocokan transkrip lokal .json/.srt/.vtt/.txt tanpa menimpa patch klinis), memperbaiki parsing durasi format titik Indonesia (mis. 2.55.04 → 2:55:04) di 01_fetch_youtube.py, serta menambah alias stase Respirologi → Pulmo, Ophtalmologi → Mata, dan Tropical Medicine → Infeksi di common.py.',
+      },
+      {
+        type: 'fix',
+        text: 'Status jujur transkrip: karena YouTube membatasi pengambilan caption dari IP server cloud (bot check), chapter/keywords/timestamp pembahasan soal untuk 30 video baru ini belum diisi (hasTranscript: false, tanpa timestamp palsu atau placeholder 0:00) dan siap dicocokkan otomatis segera setelah file transkrip tersedia. Cache data PWA dinaikkan ke studypro-data-cache-v8 (eviksi v7).',
+      },
+    ],
+  },
+  {
     version: '2.3.1',
     date: '2026-12-24',
     title: 'Pemulihan Cerdas Clip Video Pembahasan (28.117 Soal / 48.016 Clip)',
