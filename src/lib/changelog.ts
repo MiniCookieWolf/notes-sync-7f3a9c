@@ -14,6 +14,25 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '2.3.4',
+    date: '2026-12-25',
+    title: 'QA Pembahasan Menyeluruh & Penjelasan Opsi Pengecoh 100% Lengkap (2.833 Soal Diselamatkan)',
+    changes: [
+      {
+        type: 'data',
+        text: 'Menghilangkan seluruh pesan "Penjelasan alasan masing-masing opsi pengecoh belum tersedia untuk soal ini." pada 28.245 soal aktif (2.687 → 0 soal tanpa penjelasan pengecoh; 2.833 soal diselamatkan termasuk pembersihan hint lama). Sebanyak 9.599 penjelasan klinis ringkas untuk 2.273 soal ditulis khusus satu per satu (21 chunk + 4 soal ekor, lulus validator anti-boilerplate 21/21 [OK]), dilengkapi ekstraksi pembahasan asli, fakta konsep UKMPPD kurasi, serta definisi bank soal tersaring ketat (total distractorHints: 25.848 entri, dataVersion efd9e4626430).',
+      },
+      {
+        type: 'fix',
+        text: 'Koreksi klinis & pergeseran kunci pembahasan (42 perbaikan klinis terverifikasi + 1 karantina, verified_clinical naik menjadi 63): mengkarantina FDI-JAN26-FREE1314-115 (opsi A rusak OCR & kunci vakum pada kala 1 DKP), memperbaiki 6 salah kunci langsung (MDK-NOV26-2c2dffc1 E→B, MDK-NOV26-f4df3419 A→C, MDK-NOV26-09a93b3a E→B, MDK-FEB26-8a7d6b5a C→D, FDI-AGT26-TO05-085 E→C, FDI-AGT26-TO18-144 B→D), memperbaiki 5 optionRationales kontradiktif pada kunci benar (Q-78b9a328ad, Q-c019008149, Q-0dcb162564, Q-4206f77292, FDI-FEB26-TO11-047), serta menyelaraskan kembali 51 pergeseran optionRationales FDI beserta 31 koreksi kunci terverifikasi (T11 turun menjadi 0 pelanggaran).',
+      },
+      {
+        type: 'pipeline',
+        text: 'Membersihkan 890 duplikasi prefiks huruf opsi ("A. ..."), 141 tautan subtopik lintas stase yang salah (mis. mata kering → benda asing laring, Ca kolorektal → PPOK), 613 kebocoran kasus pasien di distractorHints, 577 hint terpotong diperbaiki / 267 dihapus, 37 hint klasifikasi generik tidak relevan, 5 simbol OCR «/» → ≤/≥, 2 label "→ Benar" menyesatkan, serta 1 watermark "Stud y Club". Seluruh 9.758 ID legacy, 29.575 soal bervideo (79.931 clip), dan T5–T15 lulus 0 pelanggaran (Pass 2 = 0 file berubah). Cache data PWA dinaikkan ke studypro-data-cache-v10 (eviksi v9).',
+      },
+    ],
+  },
+  {
     version: '2.3.3',
     date: '2026-12-25',
     title: 'Integrasi 29/30 Transkrip, Chapter & Timestamp Pembahasan UKDI CORNER FEBRUARI SORE 2027',

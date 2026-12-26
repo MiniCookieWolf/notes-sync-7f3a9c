@@ -407,3 +407,60 @@ test('v2.3.0: buildQuestionMindflow never uses transcript reasoning as conclusio
   assert.equal(mf.whyAnswer.conclusionText.includes('slide berikutnya ini guys'), false);
   assert.equal(mf.whyAnswer.materiSummary, 'Ringkasan singkat patofisiologi asma bronkial.');
 });
+
+test('v2.3.4: buildQuestionMindflow populates wrongOptions from distractorHints for verified and neutral unverified keys', () => {
+  const verifiedQ = {
+    id: 'Q-DH-VER',
+    specialty: 'bedah',
+    sourceBatch: '2026',
+    sourceCategory: 'try_out',
+    sourceFile: 'test.pdf',
+    stem: 'Bayi 8 bulan BAB darah seperti jeli merah.',
+    options: {
+      A: 'Foto polos abdomen',
+      B: 'Barium enema',
+      C: 'Foto polos 3 posisi',
+      D: 'USG',
+      E: 'CT Scan',
+    },
+    answer: 'B',
+    answerVerified: true,
+    rationale: '',
+    optionRationales: {},
+    distractorHints: {
+      A: 'Pencitraan lini awal untuk melihat udara usus, kalsifikasi, atau batu radioopak.',
+      C: 'Digunakan terutama untuk menilai ileus atau pneumoperitoneum.',
+      D: 'Ultrasonografi bebas radiasi untuk target sign pada skrining awal.',
+      E: 'Pencitraan potong lintang dengan radiasi pengion, bukan terapi reduksi.',
+    },
+    keywords: [],
+    videos: [],
+  };
+
+  const mfVer = buildQuestionMindflow(verifiedQ, 'A', {}, null, null);
+  assert.equal(mfVer.whyOthersWrong.wrongOptions.length, 4);
+  assert.equal(mfVer.whyOthersWrong.chosenWrong?.letter, 'A');
+  assert.equal(
+    mfVer.whyOthersWrong.allOptionsBreakdown.find((o) => o.letter === 'B')?.isCorrect,
+    true
+  );
+
+  const unverifiedQ = {
+    ...verifiedQ,
+    id: 'Q-DH-UNVER',
+    answerVerified: false,
+    distractorHints: {
+      ...verifiedQ.distractorHints,
+      B: 'Pemeriksaan kontras kolon sekaligus dapat menjadi terapi reduksi hidrostatik intususepsi.',
+    },
+  };
+
+  const mfUnver = buildQuestionMindflow(unverifiedQ, 'B', {}, null, null);
+  assert.equal(mfUnver.whyAnswer.keyUncertain, true);
+  assert.equal(mfUnver.whyOthersWrong.wrongOptions.length, 5);
+  assert.equal(
+    mfUnver.whyOthersWrong.allOptionsBreakdown.every((o) => !o.isCorrect && Boolean(o.rationale)),
+    true
+  );
+});
+
