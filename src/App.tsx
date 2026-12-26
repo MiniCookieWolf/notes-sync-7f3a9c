@@ -11,7 +11,7 @@ import {
   sendFeedbackToSheet,
   validateFeedbackWebhookUrl,
 } from './lib/feedback';
-import { isQuestionQuizEligible } from './lib/mindflow';
+import { isQuestionQuizEligible, matchesCategoryFilter } from './lib/mindflow';
 import { migrateProgress } from './lib/migrate';
 import { ENTRANCE_QUESTIONS_PER_SPECIALTY } from './lib/motivation';
 import {
@@ -769,16 +769,20 @@ export default function App() {
       );
       let filterLabel = opts.categoryFilter;
       if (opts.categoryFilter === 'extra_2025') {
-        const filtered = pool.filter((q) => q.sourceYear === 2025);
+        const filtered = pool.filter((q) => matchesCategoryFilter(q, 'extra_2025'));
         if (filtered.length > 0) pool = filtered;
         filterLabel = 'Extra Materi 2025';
+      } else if (opts.categoryFilter === 'intensive_feb27') {
+        const filtered = pool.filter((q) => matchesCategoryFilter(q, 'intensive_feb27'));
+        if (filtered.length > 0) pool = filtered;
+        filterLabel = 'Intensive UKDI Feb 27';
       } else if (opts.categoryFilter.startsWith('provider:')) {
         const provName = opts.categoryFilter.slice('provider:'.length);
-        const filtered = pool.filter((q) => (q.sourceProvider || 'Mediko') === provName);
+        const filtered = pool.filter((q) => matchesCategoryFilter(q, opts.categoryFilter));
         if (filtered.length > 0) pool = filtered;
         filterLabel = `Penyedia: ${provName}`;
       } else if (opts.categoryFilter !== 'all') {
-        const filtered = pool.filter((q) => q.sourceCategory === opts.categoryFilter);
+        const filtered = pool.filter((q) => matchesCategoryFilter(q, opts.categoryFilter));
         if (filtered.length > 0) pool = filtered;
       }
       const picked = pickSmartMixQuestions(

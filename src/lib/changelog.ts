@@ -14,6 +14,25 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '2.4.0',
+    date: '2026-12-26',
+    title: 'Import Intensive Soal UKDI Feb 27 (Seri 1–5), Deduplikasi 2-Tingkat & Penyelamatan 180 Soal Tanpa Kunci',
+    changes: [
+      {
+        type: 'data',
+        text: 'Mengekstrak 375/375 soal dari 5 PDF Intensive Soal UKDI Feb 27 (Seri 1–5 dr. Kiki; 7 duplikat lintas-PDF digabung → 368 soal unik) dan menduplikasi 2-tingkat terhadap 30.347 soal bank: menambahkan 14 soal baru unik (UC-INT27-*, masing-masing dilengkapi 2 clip video pembahasan → total +28 clip) dan menandai 354 soal duplikat di bank eksisting dengan alsoIn "Intensive UKDI Feb 27 (Seri X)" tanpa menggandakan baris (total 30.361 soal: 29.140 bank 2026 + 1.221 Extra 2025, 0 duplikat stem, dataVersion be9410a9fd02).',
+      },
+      {
+        type: 'fix',
+        text: 'Menyelamatkan seluruh 180 soal karantina tanpa_kunci yang cocok dengan kunci terverifikasi klinis, pembahasan runtut (Kata kunci → Teori/algoritma → Jawaban), dan rasional A–E lengkap (verified_clinical naik 63 → 258, aktif latihan 28.245 → 28.439, karantina turun 2.102 → 1.922). Memperkaya 159 soal aktif dengan pembahasan kosong (termasuk 1 koreksi kunci klinis UC-NOV26-eb00597d E→B Anoreksia nervosa) dan melampirkan 5 gambar klinis bersih terverifikasi visual di /assets/qimg_int27/ (tabel 2×2 sifilis, xantelasma, miringitis bulosa, EKG STEMI inferior, tromboflebitis superfisial).',
+      },
+      {
+        type: 'fitur',
+        text: 'Menambahkan filter sumber baru "Intensive UKDI Feb 27 (Seri 1–5)" di Bank Soal (mencocokkan soal baru maupun 354 soal duplikat bertag alsoIn via helper matchesCategoryFilter). Seluruh 9.758/9.758 ID legacy, 29.589 soal bervideo (79.959 clip), 0 soal aktif tanpa penjelasan pengecoh, T5–T15 = 0 pelanggaran, 0 gambar rusak, serta Pass 2 idempoten (Modified files: 0) terverifikasi penuh. Cache data PWA dinaikkan ke studypro-data-cache-v11 (eviksi v10).',
+      },
+    ],
+  },
+  {
     version: '2.3.4',
     date: '2026-12-25',
     title: 'QA Pembahasan Menyeluruh & Penjelasan Opsi Pengecoh 100% Lengkap (2.833 Soal Diselamatkan)',

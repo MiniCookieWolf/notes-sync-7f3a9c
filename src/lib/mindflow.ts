@@ -100,6 +100,22 @@ export function isQuestionQuizEligible(
   );
 }
 
+export function matchesCategoryFilter(q: Question, categoryFilter: string): boolean {
+  if (!categoryFilter || categoryFilter === 'all') return true;
+  if (categoryFilter === 'extra_2025') return q.sourceYear === 2025;
+  if (categoryFilter === 'intensive_feb27') {
+    return (
+      q.sourceCategory === 'intensive_feb27' ||
+      (q.alsoIn || []).some((t) => t.startsWith('Intensive UKDI Feb 27'))
+    );
+  }
+  if (categoryFilter.startsWith('provider:')) {
+    const provName = categoryFilter.slice('provider:'.length);
+    return (q.sourceProvider || 'Mediko') === provName;
+  }
+  return q.sourceCategory === categoryFilter;
+}
+
 export interface MindflowOptionBreakdown {
   letter: string;
   text: string;

@@ -34,6 +34,7 @@ const QUALITY_FILTERS: Array<{ id: QuestionQualityFilter; label: string; desc: s
 
 const SOURCE_FILTERS = [
   { id: 'all', label: 'Semua Sumber' },
+  { id: 'intensive_feb27', label: 'Intensive UKDI Feb 27 (Seri 1–5)' },
   { id: 'provider:FDI', label: 'Penyedia: FDI' },
   { id: 'provider:Mediko', label: 'Penyedia: Mediko' },
   { id: 'provider:LevelUpFlash', label: 'Penyedia: LevelUpFlash' },

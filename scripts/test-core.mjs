@@ -271,6 +271,7 @@ const {
   buildQuestionMindflow,
   isKeyUncertain,
   isQuestionQuizEligible,
+  matchesCategoryFilter,
 } = await import('../src/lib/mindflow.ts');
 
 test('rowMatchesHighlight highlights only Hipertensi Urgensi row for Captopril 25 mg SL', () => {
@@ -463,4 +464,62 @@ test('v2.3.4: buildQuestionMindflow populates wrongOptions from distractorHints 
     true
   );
 });
+
+test('v2.4.0: matchesCategoryFilter supports intensive_feb27 and rescued tanpa_kunci passes CBT & verified_clinical', () => {
+  const base = {
+    id: 'UC-INT27-S4-05',
+    specialty: 'neurologi',
+    sourceBatch: 'Feb 2027',
+    sourceCategory: 'intensive_feb27',
+    sourceYear: 2026,
+    sourceFile: 'INTENSIVE_4.pdf',
+    sourceProvider: 'UKDI Corner',
+    stem: 'Wajah mencong ke kiri, sulit menutup mata kanan.',
+    options: { A: '4x20', B: '4x10', C: '1x80', D: '1x60', E: '1x40' },
+    answer: 'D',
+    answerVerified: true,
+    activeForQuiz: true,
+    reviewStatus: 'verified_clinical',
+    rationale: 'Kata kunci: parese N. VII perifer BB 80 kg. Teori: batas maks prednison 60 mg/hari. Jadi, jawabannya adalah D.',
+    optionRationales: {
+      A: 'Dosis terbagi 80 mg melampaui batas maksimal harian dewasa.',
+      B: 'Dosis terbagi 40 mg di bawah rekomendasi standar 60 mg.',
+      C: 'Dosis tunggal 80 mg melebihi batas maksimal 60 mg per hari.',
+      D: 'Prednison 1 x 60 mg per hari adalah dosis maksimal standar Bell palsy dewasa.',
+      E: 'Dosis 40 mg lebih rendah dari target 1 mg/kgBB yang dibatasi 60 mg.',
+    },
+    materiSummary: '',
+    keywords: [],
+    videos: [],
+    factCheck: { status: 'verified_clinical', guidelineSource: 'PERDOSSI' },
+  };
+
+  assert.equal(matchesCategoryFilter(base, 'intensive_feb27'), true);
+  assert.equal(matchesCategoryFilter(base, 'all'), true);
+
+  const taggedDup = {
+    ...base,
+    id: 'Q-d87fa96481',
+    sourceCategory: 'try_out',
+    sourceProvider: 'Mediko',
+    alsoIn: ['Intensive UKDI Feb 27 (Seri 1)'],
+    quarantineReason: undefined,
+    flags: [],
+  };
+  assert.equal(matchesCategoryFilter(taggedDup, 'intensive_feb27'), true);
+  assert.equal(isQuestionQuizEligible(taggedDup, { mode: 'cbt' }), true);
+  assert.equal(
+    isQuestionQuizEligible(taggedDup, { mode: 'practice', qualityFilter: 'verified_clinical' }),
+    true
+  );
+
+  const unrelated = {
+    ...base,
+    id: 'Q-OTHER',
+    sourceCategory: 'try_out',
+    alsoIn: ['Try Out FDI'],
+  };
+  assert.equal(matchesCategoryFilter(unrelated, 'intensive_feb27'), false);
+});
+
 
