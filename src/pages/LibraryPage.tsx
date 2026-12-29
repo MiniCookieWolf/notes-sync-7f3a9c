@@ -227,6 +227,7 @@ export function LibraryPage({
 
           <div className="grid grid-cols-2 gap-2">
             <select
+              aria-label="Filter Playlist Video"
               value={selectedPlaylist}
               onChange={(e) => setSelectedPlaylist(e.target.value)}
               className={`rounded-xl border px-2.5 py-2 text-xs font-semibold ${
@@ -242,6 +243,7 @@ export function LibraryPage({
             </select>
 
             <select
+              aria-label="Filter Bidang Video"
               value={selectedSpec}
               onChange={(e) => setSelectedSpec(e.target.value)}
               className={`rounded-xl border px-2.5 py-2 text-xs font-semibold ${
@@ -336,6 +338,7 @@ export function LibraryPage({
         <div role="tabpanel" id="lib-panel-flashcards" aria-labelledby="lib-tab-flashcards" className="space-y-4">
           <div className="flex items-center gap-2">
             <select
+              aria-label="Filter Bidang Flashcard"
               value={fcSpec}
               onChange={(e) => setFcSpec(e.target.value)}
               className={`flex-1 rounded-xl border px-3 py-2 text-xs font-semibold ${

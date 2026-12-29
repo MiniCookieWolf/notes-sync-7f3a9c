@@ -3,21 +3,15 @@ import {
   ArrowLeft,
   BookOpen,
   CheckCircle2,
-  ChevronDown,
-  ExternalLink,
-  Image as ImageIcon,
-  Layers,
-  Play,
   Sparkles,
-  Target,
   X,
-  AlertTriangle,
 } from 'lucide-react';
 import type {
   ClassificationCard,
   StudySubtopic,
   StudyResourceTarget,
 } from '../lib/types';
+import { DiseaseEncyclopediaSections } from './DiseaseEncyclopediaSections';
 import { ImageZoomModal } from './ImageZoomModal';
 import { ResponsiveTable } from './ResponsiveTable';
 import { StructuredSlideSection } from './StructuredSlideSection';
@@ -60,19 +54,28 @@ function bulletMatchesHighlight(bullet: string, highlight?: string): boolean {
   return hToks.size > 0 && hits >= Math.min(2, hToks.size);
 }
 
+function isPointerOutsideDialog(e: React.PointerEvent<HTMLDialogElement>, dialog: HTMLDialogElement): boolean {
+  const rect = dialog.getBoundingClientRect();
+  return (
+    e.clientX < rect.left ||
+    e.clientX > rect.right ||
+    e.clientY < rect.top ||
+    e.clientY > rect.bottom
+  );
+}
+
 export function StudyResourceModal({
   target,
   dark,
   classificationsMap = {},
   studiedSubtopics = {},
   onClose,
-  onNavigateTarget,
   onToggleStudied,
   onPracticeSubtopic,
-  onZoomImage,
 }: Props) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
-  const pointerDownOnBackdrop = useRef(false);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const pointerDownOutside = useRef(false);
   const headingId = useId();
 
   const [stack, setStack] = useState<StudyResourceTarget[]>([]);
@@ -90,6 +93,11 @@ export function StudyResourceModal({
 
   const current = stack[stack.length - 1] ?? target;
   const canGoBack = stack.length > 1;
+
+  // Reset modal scroll position whenever active resource changes
+  useEffect(() => {
+    bodyRef.current?.scrollTo({ top: 0 });
+  }, [current]);
 
   useEffect(() => {
     const dlg = dialogRef.current;
@@ -183,17 +191,23 @@ export function StudyResourceModal({
         }
       }}
       onPointerDown={(e) => {
-        pointerDownOnBackdrop.current = e.target === dialogRef.current;
+        const dlg = dialogRef.current;
+        pointerDownOutside.current = Boolean(
+          !supportsClosedBy && dlg && e.target === dlg && isPointerOutsideDialog(e, dlg)
+        );
       }}
-      onClick={(e) => {
+      onPointerUp={(e) => {
+        const dlg = dialogRef.current;
         if (
           !supportsClosedBy &&
-          pointerDownOnBackdrop.current &&
-          e.target === dialogRef.current
+          pointerDownOutside.current &&
+          dlg &&
+          e.target === dlg &&
+          isPointerOutsideDialog(e, dlg)
         ) {
           handleCloseClick();
         }
-        pointerDownOnBackdrop.current = false;
+        pointerDownOutside.current = false;
       }}
       {...({ closedby: 'any' } as Record<string, string>)}
       className="m-auto w-[min(94vw,48rem)] max-h-[88dvh] rounded-2xl border p-0 bg-transparent shadow-2xl backdrop:bg-slate-950/65 backdrop:backdrop-blur-xs open:flex open:flex-col"
@@ -235,7 +249,9 @@ export function StudyResourceModal({
                 {current.kind === 'classification'
                   ? 'Klasifikasi & Kriteria'
                   : current.kind === 'subtopic'
-                    ? 'Materi High-Yield'
+                    ? current.subtopic.definition
+                      ? 'Ensiklopedia Penyakit'
+                      : 'Materi High-Yield'
                     : 'Catatan Slide Mediko'}
               </span>
               {badgeSkdi && (
@@ -262,9 +278,14 @@ export function StudyResourceModal({
                 </span>
               )}
             </div>
-            <h2 id={headingId} className="text-base sm:text-lg font-extrabold leading-snug">
+            <h1 id={headingId} className="text-base sm:text-lg font-extrabold leading-snug">
               {modalTitle}
-            </h2>
+            </h1>
+            {current.kind === 'subtopic' && current.subtopic.topicTitle && (
+              <p className={`text-[11px] font-semibold mt-0.5 ${mutedText}`}>
+                Topik: {current.subtopic.topicTitle}
+              </p>
+            )}
           </div>
           <button
             type="button"
@@ -281,7 +302,7 @@ export function StudyResourceModal({
         </div>
 
         {/* Scrollable Body */}
-        <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4 text-sm leading-relaxed">
+        <div ref={bodyRef} className="flex-1 overflow-y-auto px-4 py-4 space-y-4 text-sm leading-relaxed">
           {current.kind === 'classification' && (
             <>
               {current.card.quickRule && (
@@ -405,220 +426,14 @@ export function StudyResourceModal({
 
             return (
               <>
-                <div
-                  className={`rounded-xl p-3.5 border ${
-                    dark
-                      ? 'bg-teal-950/40 border-teal-800/70 text-slate-100'
-                      : 'bg-teal-50 border-teal-200 text-slate-900'
-                  }`}
-                >
-                  <div className={`text-[11px] font-bold uppercase tracking-wide mb-1 ${dark ? 'text-teal-300' : 'text-teal-800'}`}>
-                    Ringkasan Inti ({sub.topicTitle})
-                  </div>
-                  <p>{sub.summary}</p>
-                </div>
-
-                {sub.keyClues.length > 0 && (
-                  <div className={`rounded-xl p-3.5 border space-y-2 ${subCardBg}`}>
-                    <div className={`text-xs font-bold uppercase tracking-wide flex items-center gap-1.5 ${dark ? 'text-amber-300' : 'text-amber-800'}`}>
-                      <Target className="w-3.5 h-3.5" />
-                      Petunjuk Kunci / Tanda Patognomonik
-                    </div>
-                    <ul className="space-y-1.5 list-disc pl-4">
-                      {sub.keyClues.map((kc, i) => (
-                        <li key={i}>{kc}</li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-
-                {sub.pathophysiology && (
-                  <div className={`rounded-xl p-3.5 border space-y-1 ${subCardBg}`}>
-                    <div className={`text-xs font-bold uppercase tracking-wide ${mutedText}`}>
-                      Patofisiologi Singkat
-                    </div>
-                    <p>{sub.pathophysiology}</p>
-                  </div>
-                )}
-
-                {subClasses.length > 0 && (
-                  <div className="space-y-2">
-                    <div className={`text-xs font-bold uppercase tracking-wide flex items-center gap-1.5 ${mutedText}`}>
-                      <Layers className="w-3.5 h-3.5" />
-                      Klasifikasi & Kriteria Terkait (Klik untuk Tabel)
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {subClasses.map((card) => (
-                        <button
-                          key={card.id}
-                          type="button"
-                          onClick={() => pushTarget({ kind: 'classification', card })}
-                          className={`text-left rounded-xl p-3 border transition-colors ${
-                            dark
-                              ? 'bg-slate-800/90 border-indigo-700/60 hover:bg-slate-800'
-                              : 'bg-indigo-50/70 border-indigo-200 hover:bg-indigo-100/80'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2 mb-1">
-                            <span className={`font-bold text-xs ${dark ? 'text-indigo-300' : 'text-indigo-800'}`}>
-                              {card.heading}
-                            </span>
-                            {card.skdi && (
-                              <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${dark ? 'bg-indigo-900 text-indigo-200' : 'bg-indigo-200 text-indigo-900'}`}>
-                                SKDI {card.skdi}
-                              </span>
-                            )}
-                          </div>
-                          <p className={`text-xs line-clamp-2 ${mutedText}`}>{card.quickRule}</p>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {sub.diagnostics.length > 0 && (
-                    <div className={`rounded-xl p-3.5 border space-y-1.5 ${subCardBg}`}>
-                      <div className={`text-xs font-bold uppercase tracking-wide ${dark ? 'text-sky-300' : 'text-sky-800'}`}>
-                        Pemeriksaan Penunjang
-                      </div>
-                      <ul className="space-y-1.5 list-disc pl-4 text-xs sm:text-sm">
-                        {sub.diagnostics.map((d, i) => (
-                          <li key={i}>{d}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-
-                  {sub.management.length > 0 && (
-                    <div className={`rounded-xl p-3.5 border space-y-1.5 ${subCardBg}`}>
-                      <div className={`text-xs font-bold uppercase tracking-wide ${dark ? 'text-emerald-300' : 'text-emerald-800'}`}>
-                        Tatalaksana Lini Pertama
-                      </div>
-                      <ul className="space-y-1.5 list-disc pl-4 text-xs sm:text-sm">
-                        {sub.management.map((m, i) => (
-                          <li key={i}>{m}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-                </div>
-
-                {sub.pitfalls.length > 0 && (
-                  <div
-                    className={`rounded-xl p-3.5 border space-y-1.5 ${
-                      dark
-                        ? 'bg-rose-950/40 border-rose-700/60 text-rose-100'
-                        : 'bg-rose-50 border-rose-200 text-rose-950'
-                    }`}
-                  >
-                    <div className={`text-xs font-bold uppercase tracking-wide flex items-center gap-1.5 ${dark ? 'text-rose-300' : 'text-rose-800'}`}>
-                      <AlertTriangle className="w-3.5 h-3.5" />
-                      Jebakan Soal & Poin Krusial
-                    </div>
-                    <ul className="space-y-1 list-disc pl-4">
-                      {sub.pitfalls.map((pf, i) => (
-                        <li key={i}>{pf}</li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-
-                {sub.slideNotes.length > 0 && (
-                  <details className={`rounded-xl border ${subCardBg}`}>
-                    <summary className="px-3.5 py-2.5 text-xs font-bold cursor-pointer select-none flex items-center justify-between list-none">
-                      <span>Catatan Slide & Diagram Mediko ({sub.slideNotes.length})</span>
-                      <ChevronDown className="w-4 h-4 shrink-0" />
-                    </summary>
-                    <div className="px-3.5 pb-3.5 pt-1 space-y-3 border-t border-slate-500/20">
-                      {sub.slideNotes.map((sl) => (
-                        <div key={sl.topicId} className="space-y-2">
-                          <div className="font-bold text-xs flex flex-wrap items-center gap-1.5">
-                            <span>{sl.title}</span>
-                            {sl.sourceFile && (
-                              <span className={`font-normal text-[11px] ${mutedText}`}>
-                                ({sl.sourceFile})
-                              </span>
-                            )}
-                          </div>
-                          {sl.sections.map((sec, sIdx) => (
-                            <StructuredSlideSection
-                              key={sIdx}
-                              section={sec}
-                              dark={dark}
-                              accent="cyan"
-                            />
-                          ))}
-                          {sl.slideImages.length > 0 && (
-                            <div className="flex flex-wrap gap-2 pt-1">
-                              {sl.slideImages.map((img, iIdx) => {
-                                const src = resolveAssetUrl(img);
-                                return (
-                                  <button
-                                    key={iIdx}
-                                    type="button"
-                                    onClick={() => setLocalZoom(src)}
-                                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium ${
-                                      dark
-                                        ? 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
-                                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
-                                    }`}
-                                  >
-                                    <ImageIcon className="w-3.5 h-3.5 text-sky-500" />
-                                    Lihat Diagram {iIdx + 1}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  </details>
-                )}
-
-                {sub.videoTimestamps.length > 0 && (
-                  <div className="space-y-2">
-                    <div className={`text-xs font-bold uppercase tracking-wide ${mutedText}`}>
-                      Video Kuliah Terkait ({sub.videoTimestamps.length})
-                    </div>
-                    <div className="space-y-1.5">
-                      {sub.videoTimestamps.map((v, idx) => (
-                        <a
-                          key={`${v.videoId}-${v.t}-${idx}`}
-                          href={v.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className={`flex items-start justify-between gap-2.5 rounded-xl p-2.5 border transition-colors ${
-                            dark
-                              ? 'bg-slate-800/80 border-slate-700 hover:bg-slate-800 text-slate-100'
-                              : 'bg-slate-50 border-slate-200 hover:bg-slate-100 text-slate-900'
-                          }`}
-                        >
-                          <div className="flex items-start gap-2 min-w-0">
-                            <span
-                              className={`mt-0.5 px-1.5 py-0.5 rounded text-[11px] font-mono font-bold shrink-0 inline-flex items-center gap-1 ${
-                                dark
-                                  ? 'bg-rose-950 text-rose-300 border border-rose-700/60'
-                                  : 'bg-rose-50 text-rose-800 border border-rose-200'
-                              }`}
-                            >
-                              <Play className="w-2.5 h-2.5" />
-                              {v.ts}
-                            </span>
-                            <div className="min-w-0">
-                              <div className="text-xs font-bold truncate">{v.title}</div>
-                              {v.snippet && (
-                                <p className={`text-xs line-clamp-2 mt-0.5 ${mutedText}`}>{v.snippet}</p>
-                              )}
-                            </div>
-                          </div>
-                          <ExternalLink className="w-3.5 h-3.5 shrink-0 opacity-60 mt-1" />
-                        </a>
-                      ))}
-                    </div>
-                  </div>
-                )}
+                <DiseaseEncyclopediaSections
+                  subtopic={sub}
+                  dark={dark}
+                  linkedClassifications={subClasses}
+                  onOpenClassification={(card) => pushTarget({ kind: 'classification', card })}
+                  onZoomImage={(src) => setLocalZoom(src)}
+                  compact
+                />
 
                 {(onToggleStudied || (onPracticeSubtopic && sub.questionCount > 0)) && (
                   <div className="pt-2 flex flex-wrap gap-2">
@@ -698,7 +513,7 @@ export function StudyResourceModal({
               {current.topic.slideImages?.length > 0 && (
                 <div className="space-y-2">
                   <div className={`text-xs font-bold uppercase tracking-wide ${mutedText}`}>
-                    Diagram & Slide Gambar ({current.topic.slideImages.length})
+                    Diagram &amp; Slide Gambar ({current.topic.slideImages.length})
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                     {current.topic.slideImages.map((img, i) => {

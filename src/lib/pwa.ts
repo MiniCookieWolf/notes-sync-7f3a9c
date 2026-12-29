@@ -144,7 +144,8 @@ export async function clearOldDataCaches(clearAllData = false): Promise<void> {
               k === 'studypro-data-cache-v7' ||
               k === 'studypro-data-cache-v8' ||
               k === 'studypro-data-cache-v9' ||
-              k === 'studypro-data-cache-v10'
+              k === 'studypro-data-cache-v10' ||
+              k === 'studypro-data-cache-v11'
         )
         .map((k) => caches.delete(k))
     );

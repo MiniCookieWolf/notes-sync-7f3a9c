@@ -111,7 +111,7 @@ function SwitchRow({
         </div>
         <div className="min-w-0 flex-1">
           <p className="text-xs font-bold leading-snug">{title}</p>
-          <p className="mt-0.5 text-[11px] text-slate-400 leading-snug">{desc}</p>
+          <p className={`mt-0.5 text-[11px] leading-snug ${dark ? 'text-slate-400' : 'text-slate-600'}`}>{desc}</p>
         </div>
       </div>
       <button

@@ -16,6 +16,7 @@ import {
   PlayCircle,
   ShieldCheck,
   Sparkles,
+  Stethoscope,
   XCircle,
   ZoomIn,
 } from 'lucide-react';
@@ -96,6 +97,10 @@ const LEAD_PHRASES = [
   'Alasan jawaban benar:',
   'Jawaban benar:',
   'Diagnosis:',
+  'Diagnosis/Konsep:',
+  'Teori/algoritma:',
+  'Teori:',
+  'Langkah:',
   'Mekanisme:',
   'Patofisiologi:',
   'Tatalaksana:',
@@ -527,6 +532,68 @@ export function PembahasanCard({
               )}
             </div>
           </div>
+        </div>
+      )}
+
+      {/* === DIAGNOSIS KASUS & LINK ENSIKLOPEDIA PENYAKIT (SUB-WINDOW) === */}
+      {(whyAnswer.diagnosis || studySubtopic) && (
+        <div
+          className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-2xl border p-3.5 ${
+            dark
+              ? 'border-teal-700/60 bg-teal-950/35 text-teal-50'
+              : 'border-teal-200 bg-teal-50/90 text-teal-950'
+          }`}
+        >
+          <div className="flex items-start gap-2.5 min-w-0 flex-1">
+            <div
+              className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${
+                dark ? 'bg-teal-900/90 text-teal-300' : 'bg-teal-100 text-teal-800'
+              }`}
+            >
+              <Stethoscope className="h-4 w-4" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <p
+                className={`text-[10px] font-extrabold uppercase tracking-wider ${
+                  dark ? 'text-teal-300' : 'text-teal-800'
+                }`}
+              >
+                {whyAnswer.diagnosis ? 'Diagnosis Kasus' : 'Topik Materi Terkait'}
+              </p>
+              <p className="text-sm font-extrabold leading-snug">
+                {whyAnswer.diagnosis || studySubtopic?.title}
+              </p>
+              {whyAnswer.diagnosis &&
+                studySubtopic &&
+                studySubtopic.title.toLowerCase() !== whyAnswer.diagnosis.toLowerCase() && (
+                  <p className={`text-[11px] mt-0.5 ${dark ? 'text-teal-200/80' : 'text-teal-800/85'}`}>
+                    Materi lengkap: {studySubtopic.title}
+                    {studySubtopic.skdi ? ` (SKDI ${studySubtopic.skdi})` : ''}
+                  </p>
+                )}
+            </div>
+          </div>
+
+          {studySubtopic && onOpenResource && (
+            <button
+              type="button"
+              onClick={() =>
+                onOpenResource({
+                  kind: 'subtopic',
+                  subtopic: studySubtopic,
+                  classifications: subClassCards,
+                })
+              }
+              className={`inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-extrabold transition-colors shadow-sm ${
+                dark
+                  ? 'bg-teal-600 text-white hover:bg-teal-500'
+                  : 'bg-teal-700 text-white hover:bg-teal-800'
+              }`}
+            >
+              <BookOpen className="h-3.5 w-3.5 shrink-0" />
+              <span>Buka Materi Penyakit Lengkap</span>
+            </button>
+          )}
         </div>
       )}
 

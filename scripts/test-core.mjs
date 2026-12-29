@@ -269,6 +269,7 @@ test('parseMarkdownTableBlock extracts pipe tables and leaves plain prose intact
 
 const {
   buildQuestionMindflow,
+  formatSourceCategoryLabel,
   isKeyUncertain,
   isQuestionQuizEligible,
   matchesCategoryFilter,
@@ -521,5 +522,96 @@ test('v2.4.0: matchesCategoryFilter supports intensive_feb27 and rescued tanpa_k
   };
   assert.equal(matchesCategoryFilter(unrelated, 'intensive_feb27'), false);
 });
+
+test('v2.5.0: formatSourceCategoryLabel formats all source categories cleanly', () => {
+  assert.equal(formatSourceCategoryLabel('try_out'), 'Try Out');
+  assert.equal(formatSourceCategoryLabel('Tryout'), 'Try Out');
+  assert.equal(formatSourceCategoryLabel('Utama'), 'Bank Utama');
+  assert.equal(formatSourceCategoryLabel('intensive_feb27'), 'Intensive Feb 27');
+  assert.equal(formatSourceCategoryLabel('coretan'), 'Coretan Bimbel');
+  assert.equal(formatSourceCategoryLabel('soal_pendalaman'), 'Soal Pendalaman');
+  assert.equal(formatSourceCategoryLabel('free_to'), 'Free TO');
+});
+
+test('v2.5.0: matchesCategoryFilter aligns try_out with Tryout and supports Utama/coretan', () => {
+  const mk = (sourceCategory) => ({
+    id: 'Q-CAT-1',
+    specialty: 'kardiologi',
+    sourceBatch: '2026',
+    sourceCategory,
+    sourceFile: 'test.pdf',
+    stem: 'Pasien nyeri dada.',
+    options: { A: 'A', B: 'B', C: 'C', D: 'D', E: 'E' },
+    answer: 'A',
+    answerVerified: true,
+    rationale: '',
+    optionRationales: {},
+    materiSummary: '',
+    keywords: [],
+    videos: [],
+  });
+  assert.equal(matchesCategoryFilter(mk('Tryout'), 'try_out'), true);
+  assert.equal(matchesCategoryFilter(mk('try_out'), 'try_out'), true);
+  assert.equal(matchesCategoryFilter(mk('Utama'), 'Utama'), true);
+  assert.equal(matchesCategoryFilter(mk('coretan'), 'coretan'), true);
+  assert.equal(matchesCategoryFilter(mk('Utama'), 'try_out'), false);
+});
+
+test('v2.5.0: buildQuestionMindflow surfaces Question.diagnosis and selects 11-section encyclopedia focus points', () => {
+  const subtopic = {
+    id: 'kardiologi:ska_stemi_nstemi',
+    specialty: 'kardiologi',
+    topicId: 'kardiologi:koroner',
+    topicTitle: 'Penyakit Jantung Koroner',
+    title: 'Sindrom Koroner Akut (STEMI, NSTEMI, UAP)',
+    skdi: '3B',
+    highYield: true,
+    summary: 'Sindrom koroner akut disebabkan ruptur plak aterosklerosis.',
+    definition: 'SKA adalah spektrum iskemia miokard akut akibat oklusi koroner.',
+    epidemiology: 'Penyebab mortalitas kardiovaskular tertinggi di Indonesia.',
+    riskFactors: ['Hipertensi', 'Diabetes melitus', 'Merokok'],
+    etiology: ['Ruptur plak aterosklerosis koroner'],
+    pathophysiology: 'Ruptur plak memicu agregasi trombosit dan trombus oklusif koroner.',
+    clinicalFeatures: ['Nyeri dada substernal menjalar ke lengan kiri >20 menit'],
+    keyClues: ['Elevasi segmen ST pada II, III, aVF menandakan STEMI inferior'],
+    diagnostics: ['EKG 12 sadapan dalam 10 menit dan troponin serial'],
+    management: ['MONACO + reperfusi PCI primer <90 menit atau fibrinolisis'],
+    complications: ['Syok kardiogenik', 'Aritmia ventrikel'],
+    prevention: ['Berhenti merokok dan kontrol dislipidemia/hipertensi'],
+    prognosis: 'Baik bila reperfusi dini <12 jam tercapai.',
+    pitfalls: ['Jangan tunda reperfusi STEMI untuk menunggu troponin.'],
+    classificationIds: [],
+    questionIds: [],
+    questionCount: 10,
+    slideNotes: [],
+    videoTimestamps: [],
+  };
+
+  const qPrev = {
+    id: 'Q-V25-DX',
+    specialty: 'kardiologi',
+    sourceBatch: '2026',
+    sourceCategory: 'try_out',
+    sourceFile: 'test.pdf',
+    questionFocus: 'pencegahan',
+    diagnosis: 'STEMI Inferior',
+    studySubtopicId: subtopic.id,
+    stem: 'Laki-laki 58 tahun pasca STEMI inferior. Edukasi pencegahan sekunder yang tepat?',
+    options: { A: 'Berhenti merokok', B: 'Stop statin', C: 'Diet tinggi garam', D: 'Hindari olahraga ringan', E: 'Stop aspirin' },
+    answer: 'A',
+    answerVerified: true,
+    rationale: '',
+    optionRationales: {},
+    materiSummary: '',
+    keywords: [],
+    videos: [],
+  };
+
+  const mf = buildQuestionMindflow(qPrev, 'A', {}, subtopic, null);
+  assert.equal(mf.whyAnswer.diagnosis, 'STEMI Inferior');
+  assert.equal(mf.whyAnswer.theoryPoint, 'Berhenti merokok dan kontrol dislipidemia/hipertensi');
+  assert.equal(mf.whyAnswer.source, 'subtopic');
+});
+
 
 

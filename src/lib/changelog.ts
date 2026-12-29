@@ -14,6 +14,29 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '2.5.0',
+    date: '2026-12-29',
+    title: 'QA Menyeluruh 30.361 Soal, Ensiklopedia Penyakit 11 Bagian (180 Subtopik), Diagnosis Sub-Window & Perbaikan Fitur Aplikasi',
+    changes: [
+      {
+        type: 'fitur',
+        text: 'Membangun Ensiklopedia Penyakit 11 Bagian lengkap untuk seluruh 180/180 subtopik terkurasi di 18 stase (total 77 topik & 197 subtopik termasuk 17 bundel slide Mediko): Definisi, Epidemiologi, Faktor Risiko, Etiologi, Patogenesis & Patofisiologi, Gejala Klinis & Tanda Khas/Patognomonik, Pemeriksaan Penunjang, Penatalaksanaan, Komplikasi, Pencegahan, dan Prognosis — dilengkapi quick-jump pill, Klasifikasi terkait, Highlight/Jembatan Keledai Bimbel, Jebakan Soal, Catatan Slide Mediko, 844 tautan Video Kuliah Bimbel YouTube (180/180 subtopik tertaut), serta Referensi Resmi (PPK FKTP Kemenkes, SKDI, PERKI, PDPI, PAPDI, PERKENI, IDAI, POGI, PERDOSSI, PERDOSKI, PERDAMI, PERHATI-KL, PDSKJI, WHO, GINA, GOLD, KDIGO, ATLS/ACLS) & transkrip 161 kuliah bimbel.',
+      },
+      {
+        type: 'fitur',
+        text: 'Menambahkan field diagnosis bersih pada tiap soal penyakit (25.316/28.439 soal aktif berdiagnosis; 99,33% dari 25.313 soal klinis non-IKM/Forensik; 26.656 total seluruh bank) disertai banner "Diagnosis Kasus" dan tombol "Buka Materi Penyakit Lengkap" langsung di PembahasanCard yang membuka sub-window referensi 11 bagian (StudyResourceModal) tanpa meninggalkan soal/kuis, serta tombol "Sub-Window Cepat" di daftar subtopik tab Materi.',
+      },
+      {
+        type: 'data',
+        text: 'QA menyeluruh bank 30.361 soal (dataVersion 5c0e04d7ff94, Pass idempoten Modified files: 0, backup v2.4.0 aman di branch backup/pre-v2.5.0-qa & tag v2.4.0-backup): 38 soal pindah ke stase tepat, 2.721+58 pembersihan typo/spasi/formatting klinis, 1.872 perbaikan fokus pertanyaan (questionFocus), 9.952 tautan subtopik baru sehingga 28.439/28.439 (100%) soal aktif tertaut subtopik materi, 2.394 pengayaan pola pikir Mindflow & 359 penambahan clue klinis sehingga 0 soal aktif memakai fallback Mindflow generik dan 0 soal aktif tanpa penjelasan pengecoh. Seluruh 9.758/9.758 ID legacy, 29.589 soal bervideo (79.959 clip), T5–T15 = 0 pelanggaran, dan 0 gambar rusak terjaga 100%.',
+      },
+      {
+        type: 'fix',
+        text: 'QA penuh seluruh fitur aplikasi (Beranda, Bank Soal, Materi, Jadwal, Statistik, Pengaturan, QuizSession & Modal): filter ketat soal aktif/karantina pada Misi Harian & Ulangi SRS, filter sumber Bank Soal kini menyertakan Bank Utama LevelUpFlash, Coretan Bimbel, Latihan, Materi, UKOMNAS, Free TO, dan Try Out terpadu tanpa silently-dropping filter kosong, latihan subtopik memuat soal lintas stase + menghormati toggle Extra 2025, pintasan keyboard desktop (A–E/1–5 & panah), proporsi bar 3 fase Jadwal dinamis dari data nyata, tombol semantik & aksesibilitas WCAG penuh, perbaikan kontras Mode Terang lintas halaman, 16/16 unit test lulus, serta cache PWA dinaikkan ke studypro-data-cache-v12 (eviksi v11).',
+      },
+    ],
+  },
+  {
     version: '2.4.0',
     date: '2026-12-26',
     title: 'Import Intensive Soal UKDI Feb 27 (Seri 1–5), Deduplikasi 2-Tingkat & Penyelamatan 180 Soal Tanpa Kunci',

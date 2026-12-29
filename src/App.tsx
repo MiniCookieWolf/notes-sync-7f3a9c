@@ -769,29 +769,24 @@ export default function App() {
       );
       let filterLabel = opts.categoryFilter;
       if (opts.categoryFilter === 'extra_2025') {
-        const filtered = pool.filter((q) => matchesCategoryFilter(q, 'extra_2025'));
-        if (filtered.length > 0) pool = filtered;
+        pool = pool.filter((q) => matchesCategoryFilter(q, 'extra_2025'));
         filterLabel = 'Extra Materi 2025';
       } else if (opts.categoryFilter === 'intensive_feb27') {
-        const filtered = pool.filter((q) => matchesCategoryFilter(q, 'intensive_feb27'));
-        if (filtered.length > 0) pool = filtered;
+        pool = pool.filter((q) => matchesCategoryFilter(q, 'intensive_feb27'));
         filterLabel = 'Intensive UKDI Feb 27';
       } else if (opts.categoryFilter.startsWith('provider:')) {
         const provName = opts.categoryFilter.slice('provider:'.length);
-        const filtered = pool.filter((q) => matchesCategoryFilter(q, opts.categoryFilter));
-        if (filtered.length > 0) pool = filtered;
+        pool = pool.filter((q) => matchesCategoryFilter(q, opts.categoryFilter));
         filterLabel = `Penyedia: ${provName}`;
       } else if (opts.categoryFilter !== 'all') {
-        const filtered = pool.filter((q) => matchesCategoryFilter(q, opts.categoryFilter));
-        if (filtered.length > 0) pool = filtered;
+        pool = pool.filter((q) => matchesCategoryFilter(q, opts.categoryFilter));
+      } else {
+        filterLabel = 'Semua Sumber';
       }
-      const picked = pickSmartMixQuestions(
-        pool,
-        progress,
-        manifest.specialties,
-        opts.count,
-        false
-      );
+      const picked =
+        pool.length > 0
+          ? pickSmartMixQuestions(pool, progress, manifest.specialties, opts.count, false)
+          : [];
       const specName = manifest.specialties.find((s) => s.id === opts.specialtyId)?.shortName || opts.specialtyId;
       setSession({
         title: `Bidang ${specName}`,
@@ -821,18 +816,34 @@ export default function App() {
     if (!manifest) return;
     setLoadingQuiz(true);
     try {
-      const qs = await loadSpecialtyQuestions(specialty, false);
+      const includeExtra = Boolean(progress.settings.includeExtra2025);
       const hiddenIds = progress.hiddenQuestionIds || [];
-      const eligible = qs.filter((q) =>
+      const idSet = new Set(subtopic.questionIds || []);
+      const primaryQs = await loadSpecialtyQuestions(specialty, includeExtra);
+      const eligiblePrimary = primaryQs.filter((q) =>
         isQuestionQuizEligible(q, { mode: 'practice', qualityFilter: 'eligible', hiddenIds })
       );
-      const idSet = new Set(subtopic.questionIds || []);
-      let pool = eligible.filter((q) => idSet.has(q.id) && q.answerVerified);
-      if (pool.length === 0) {
-        pool = eligible.filter((q) => q.studySubtopicId === subtopic.id && q.answerVerified);
+      let pool = eligiblePrimary.filter((q) => idSet.has(q.id) || q.studySubtopicId === subtopic.id);
+
+      // Load remaining specialties if cross-specialty questions are linked to this subtopic
+      if (pool.length < Math.min(subtopic.questionCount, 10)) {
+        const allQs = await loadAllQuestions(
+          manifest.specialties.map((s) => s.id),
+          includeExtra
+        );
+        const eligibleAll = allQs.filter((q) =>
+          isQuestionQuizEligible(q, { mode: 'practice', qualityFilter: 'eligible', hiddenIds })
+        );
+        const crossPool = eligibleAll.filter(
+          (q) => idSet.has(q.id) || q.studySubtopicId === subtopic.id
+        );
+        if (crossPool.length > pool.length) {
+          pool = crossPool;
+        }
       }
+
       if (pool.length === 0) {
-        pool = eligible.filter((q) => q.answerVerified).slice(0, 15);
+        pool = eligiblePrimary.filter((q) => q.answerVerified).slice(0, 15);
       }
       const specName = manifest.specialties.find((s) => s.id === specialty)?.shortName || specialty;
       setSession({
@@ -866,7 +877,14 @@ export default function App() {
         manifest.specialties.map((s) => s.id),
         Boolean(progress.settings.includeExtra2025)
       );
-      const dueQs = shuffleArray(allQ.filter((q) => dueIds.has(q.id))).slice(0, 20);
+      const hiddenIds = progress.hiddenQuestionIds || [];
+      const dueQs = shuffleArray(
+        allQ.filter(
+          (q) =>
+            dueIds.has(q.id) &&
+            isQuestionQuizEligible(q, { mode: 'practice', qualityFilter: 'eligible', hiddenIds })
+        )
+      ).slice(0, 20);
       setSession({
         title: 'Review Spaced Repetition',
         subtitle: `${dueQs.length} soal jatuh tempo`,
@@ -1098,10 +1116,14 @@ export default function App() {
         specs.length ? specs : manifest.specialties.map((s) => s.id),
         Boolean(progress.settings.includeExtra2025)
       );
-      const picked = pickSmartMixQuestions(qs, progress, manifest.specialties, count, true);
+      const hiddenIds = progress.hiddenQuestionIds || [];
+      const eligible = qs.filter((q) =>
+        isQuestionQuizEligible(q, { mode: 'practice', qualityFilter: 'eligible', hiddenIds })
+      );
+      const picked = pickSmartMixQuestions(eligible, progress, manifest.specialties, count, true);
       setSession({
         title: 'Misi Jadwal Hari Ini',
-        subtitle: `${count} soal`,
+        subtitle: `${picked.length} soal`,
         questions: picked,
         mode: 'practice',
         activeRecallFirst: progress.settings.activeRecallDefault,

@@ -43,8 +43,12 @@ const SOURCE_FILTERS = [
   { id: 'provider:Sejawat', label: 'Penyedia: Sejawat' },
   { id: 'provider:SOS', label: 'Penyedia: SOS' },
   { id: 'provider:LMS', label: 'Penyedia: LMS' },
+  { id: 'Utama', label: 'Bank Utama LevelUpFlash' },
+  { id: 'try_out', label: 'Try Out (FDI & LevelUpFlash)' },
   { id: 'recall', label: 'Recall UKNPDPD' },
-  { id: 'try_out', label: 'Try Out FDI' },
+  { id: 'coretan', label: 'Coretan Soal' },
+  { id: 'latihan', label: 'Latihan Soal' },
+  { id: 'materi', label: 'Soal Materi' },
   { id: 'fast_uc', label: 'Fast UC 2026' },
   { id: 'post_test', label: 'Post Test' },
   { id: 'pre_test', label: 'Pre Test' },
@@ -54,6 +58,8 @@ const SOURCE_FILTERS = [
   { id: 'baper', label: 'Kelon Baper' },
   { id: 'prediksi', label: 'Kelon Prediksi' },
   { id: 'jawara', label: 'Review Jawara' },
+  { id: 'ukomnas', label: 'Try Out UKOMNAS' },
+  { id: 'free_to', label: 'Free Try Out' },
 ];
 
 export function QuizHubPage({
@@ -95,6 +101,8 @@ export function QuizHubPage({
   }));
 
   const dark = progress.settings.darkMode;
+  const mutedText = dark ? 'text-slate-400' : 'text-slate-600';
+  const trackBg = dark ? 'bg-slate-800' : 'bg-slate-200';
   const specStats = computeSpecialtyStats(effectiveSpecialties, progress);
 
   return (
@@ -102,25 +110,40 @@ export function QuizHubPage({
       {/* Mode Selector Pills */}
       <div className={`grid grid-cols-3 gap-1.5 rounded-2xl p-1 ${dark ? 'bg-slate-900' : 'bg-slate-200'}`}>
         <button
+          type="button"
           onClick={() => setSubTab('specialty')}
           className={`rounded-xl py-2 text-xs font-bold transition ${
-            subTab === 'specialty' ? 'bg-emerald-600 text-white shadow' : 'text-slate-400'
+            subTab === 'specialty'
+              ? 'bg-emerald-600 text-white shadow'
+              : dark
+                ? 'text-slate-400'
+                : 'text-slate-700'
           }`}
         >
           Per Bidang (18)
         </button>
         <button
+          type="button"
           onClick={() => setSubTab('random')}
           className={`rounded-xl py-2 text-xs font-bold transition ${
-            subTab === 'random' ? 'bg-cyan-600 text-white shadow' : 'text-slate-400'
+            subTab === 'random'
+              ? 'bg-cyan-600 text-white shadow'
+              : dark
+                ? 'text-slate-400'
+                : 'text-slate-700'
           }`}
         >
           Random Acak
         </button>
         <button
+          type="button"
           onClick={() => setSubTab('cbt')}
           className={`rounded-xl py-2 text-xs font-bold transition ${
-            subTab === 'cbt' ? 'bg-amber-600 text-white shadow' : 'text-slate-400'
+            subTab === 'cbt'
+              ? 'bg-amber-600 text-white shadow'
+              : dark
+                ? 'text-slate-400'
+                : 'text-slate-700'
           }`}
         >
           Simulasi CBT
@@ -134,20 +157,24 @@ export function QuizHubPage({
         }`}
       >
         <div className="flex items-center gap-2.5">
-          <Sparkles className="h-4 w-4 text-emerald-400" />
+          <Sparkles className={`h-4 w-4 ${dark ? 'text-emerald-400' : 'text-emerald-600'}`} />
           <div>
             <p className="text-xs font-bold">Active Recall First</p>
-            <p className="text-[11px] text-slate-400">Sembunyikan opsi A–E sebelum menebak diagnosis</p>
+            <p className={`text-[11px] ${mutedText}`}>Sembunyikan opsi A–E sebelum menebak diagnosis</p>
           </div>
         </div>
         <button
+          type="button"
+          role="switch"
+          aria-checked={activeRecall}
+          aria-label="Aktifkan Active Recall First"
           onClick={() => {
             const next = !activeRecall;
             setActiveRecall(next);
             onToggleActiveRecall(next);
           }}
           className={`h-6 w-11 rounded-full transition-colors p-0.5 ${
-            activeRecall ? 'bg-emerald-500' : 'bg-slate-700'
+            activeRecall ? 'bg-emerald-500' : dark ? 'bg-slate-700' : 'bg-slate-300'
           }`}
         >
           <div
@@ -164,13 +191,18 @@ export function QuizHubPage({
           {/* Controls: Question count, Source filter & Quality filter */}
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-1 rounded-xl bg-slate-900/70 p-1">
+              <div className={`flex items-center gap-1 rounded-xl p-1 ${dark ? 'bg-slate-900/70' : 'bg-slate-200'}`}>
                 {[10, 15, 30, 50].map((c) => (
                   <button
                     key={c}
+                    type="button"
                     onClick={() => setSpecCount(c)}
                     className={`rounded-lg px-2.5 py-1 text-xs font-bold ${
-                      specCount === c ? 'bg-emerald-600 text-white' : 'text-slate-400'
+                      specCount === c
+                        ? 'bg-emerald-600 text-white'
+                        : dark
+                          ? 'text-slate-400'
+                          : 'text-slate-700'
                     }`}
                   >
                     {c} Soal
@@ -194,7 +226,7 @@ export function QuizHubPage({
             </div>
 
             <div className="flex items-center gap-2">
-              <label htmlFor="quality-filter-spec" className="shrink-0 text-[11px] font-bold text-slate-400">
+              <label htmlFor="quality-filter-spec" className={`shrink-0 text-[11px] font-bold ${mutedText}`}>
                 Filter Kualitas Soal:
               </label>
               <select
@@ -218,8 +250,9 @@ export function QuizHubPage({
             {effectiveSpecialties.map((s) => {
               const st = specStats[s.id];
               return (
-                <div
+                <button
                   key={s.id}
+                  type="button"
                   onClick={() =>
                     onStartSpecialty({
                       specialtyId: s.id,
@@ -229,8 +262,10 @@ export function QuizHubPage({
                       qualityFilter,
                     })
                   }
-                  className={`flex cursor-pointer items-center justify-between rounded-2xl border p-3.5 transition active:scale-[0.99] ${
-                    dark ? 'border-slate-800 bg-slate-900 hover:border-slate-700' : 'border-slate-200 bg-white'
+                  className={`flex w-full text-left items-center justify-between rounded-2xl border p-3.5 transition active:scale-[0.99] ${
+                    dark
+                      ? 'border-slate-800 bg-slate-900 hover:border-slate-700'
+                      : 'border-slate-200 bg-white hover:border-emerald-400'
                   }`}
                 >
                   <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -242,25 +277,35 @@ export function QuizHubPage({
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
-                        <h4 className="text-sm font-bold truncate">{s.name}</h4>
+                        <span className="text-sm font-bold truncate">{s.name}</span>
                         {st && st.dueCount > 0 && (
-                          <span className="rounded-full bg-rose-500/20 px-2 py-0.5 text-[10px] font-bold text-rose-400">
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                              dark ? 'bg-rose-500/20 text-rose-300' : 'bg-rose-100 text-rose-800'
+                            }`}
+                          >
                             {st.dueCount} SRS
                           </span>
                         )}
                       </div>
                       <div className="flex items-center justify-between gap-2">
-                        <p className="text-[11px] text-slate-400 truncate">
+                        <p className={`text-[11px] truncate ${mutedText}`}>
                           {st?.uniqueSolved || 0}/{s.questionCount} soal dikerjakan • Bobot {s.weight}%
                         </p>
                         {st && st.attempted > 0 && (
                           <span
                             className={`shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-extrabold ${
                               st.accuracy >= 75
-                                ? 'bg-emerald-500/15 text-emerald-400'
+                                ? dark
+                                  ? 'bg-emerald-500/15 text-emerald-300'
+                                  : 'bg-emerald-100 text-emerald-800'
                                 : st.accuracy >= 65
-                                ? 'bg-amber-500/15 text-amber-400'
-                                : 'bg-rose-500/15 text-rose-400'
+                                  ? dark
+                                    ? 'bg-amber-500/15 text-amber-300'
+                                    : 'bg-amber-100 text-amber-900'
+                                  : dark
+                                    ? 'bg-rose-500/15 text-rose-300'
+                                    : 'bg-rose-100 text-rose-800'
                             }`}
                           >
                             Akurasi {st.accuracy}%
@@ -268,7 +313,7 @@ export function QuizHubPage({
                         )}
                       </div>
                       <div className="mt-1.5 flex items-center gap-2">
-                        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-800">
+                        <div className={`h-1.5 flex-1 overflow-hidden rounded-full ${trackBg}`}>
                           <div
                             className="h-full rounded-full transition-all"
                             style={{
@@ -277,16 +322,20 @@ export function QuizHubPage({
                             }}
                           />
                         </div>
-                        <span className="text-[10px] font-bold text-slate-400">
+                        <span className={`text-[10px] font-bold ${mutedText}`}>
                           {st?.uniqueSolved ? `${st.coveragePct}%` : '0%'}
                         </span>
                       </div>
                     </div>
                   </div>
-                  <div className="ml-2 rounded-xl bg-emerald-500/15 p-2 text-emerald-400">
+                  <div
+                    className={`ml-2 rounded-xl p-2 ${
+                      dark ? 'bg-emerald-500/15 text-emerald-400' : 'bg-emerald-50 text-emerald-700'
+                    }`}
+                  >
                     <Play className="h-4 w-4" fill="currentColor" />
                   </div>
-                </div>
+                </button>
               );
             })}
           </div>
@@ -301,26 +350,31 @@ export function QuizHubPage({
           }`}
         >
           <div className="flex items-center gap-2.5">
-            <div className="rounded-xl bg-cyan-500/15 p-2.5 text-cyan-400">
+            <div className={`rounded-xl p-2.5 ${dark ? 'bg-cyan-500/15 text-cyan-400' : 'bg-cyan-50 text-cyan-700'}`}>
               <Shuffle className="h-5 w-5" />
             </div>
             <div>
               <h3 className="text-base font-extrabold">Latihan Random Tiap Saat</h3>
-              <p className="text-xs text-slate-400">Campuran acak lintas 18 bidang UKMPPD</p>
+              <p className={`text-xs ${mutedText}`}>Campuran acak lintas 18 bidang UKMPPD</p>
             </div>
           </div>
 
           <div>
-            <p className="mb-2 text-xs font-bold text-slate-400">Jumlah Soal</p>
+            <p className={`mb-2 text-xs font-bold ${mutedText}`}>Jumlah Soal</p>
             <div className="grid grid-cols-4 gap-2">
               {[5, 10, 20, 50].map((c) => (
                 <button
                   key={c}
+                  type="button"
                   onClick={() => setRandomCount(c)}
                   className={`rounded-xl py-2.5 text-xs font-extrabold border ${
                     randomCount === c
-                      ? 'border-cyan-500 bg-cyan-500/20 text-cyan-300'
-                      : 'border-slate-800 bg-slate-950/50 text-slate-400'
+                      ? dark
+                        ? 'border-cyan-500 bg-cyan-500/20 text-cyan-300'
+                        : 'border-cyan-600 bg-cyan-50 text-cyan-800'
+                      : dark
+                        ? 'border-slate-800 bg-slate-950/50 text-slate-400'
+                        : 'border-slate-200 bg-slate-50 text-slate-700'
                   }`}
                 >
                   {c} Soal
@@ -330,7 +384,7 @@ export function QuizHubPage({
           </div>
 
           <div>
-            <p className="mb-2 text-xs font-bold text-slate-400">Strategi Pemilihan Soal</p>
+            <p className={`mb-2 text-xs font-bold ${mutedText}`}>Strategi Pemilihan Soal</p>
             <div className="space-y-2">
               {[
                 { id: 'smart', title: 'Smart Mix Adaptif (Rekomendasi)', desc: 'Prioritas SRS jatuh tempo + bidang terlemah + soal baru' },
@@ -341,22 +395,27 @@ export function QuizHubPage({
               ].map((opt) => (
                 <button
                   key={opt.id}
+                  type="button"
                   onClick={() => setRandomFilter(opt.id as typeof randomFilter)}
                   className={`w-full rounded-xl border p-3 text-left transition ${
                     randomFilter === opt.id
-                      ? 'border-cyan-500 bg-cyan-500/15'
-                      : 'border-slate-800 bg-slate-950/40'
+                      ? dark
+                        ? 'border-cyan-500 bg-cyan-500/15'
+                        : 'border-cyan-600 bg-cyan-50'
+                      : dark
+                        ? 'border-slate-800 bg-slate-950/40'
+                        : 'border-slate-200 bg-slate-50'
                   }`}
                 >
                   <p className="text-xs font-bold">{opt.title}</p>
-                  <p className="text-[11px] text-slate-400">{opt.desc}</p>
+                  <p className={`text-[11px] ${mutedText}`}>{opt.desc}</p>
                 </button>
               ))}
             </div>
           </div>
 
           <div>
-            <label htmlFor="quality-filter-random" className="mb-1.5 block text-xs font-bold text-slate-400">
+            <label htmlFor="quality-filter-random" className={`mb-1.5 block text-xs font-bold ${mutedText}`}>
               Filter Kualitas Soal
             </label>
             <select
@@ -376,6 +435,7 @@ export function QuizHubPage({
           </div>
 
           <button
+            type="button"
             onClick={() =>
               onStartRandom({
                 count: randomCount,
@@ -399,29 +459,33 @@ export function QuizHubPage({
           }`}
         >
           <div className="flex items-center gap-2.5">
-            <div className="rounded-xl bg-amber-500/15 p-2.5 text-amber-400">
+            <div className={`rounded-xl p-2.5 ${dark ? 'bg-amber-500/15 text-amber-400' : 'bg-amber-50 text-amber-700'}`}>
               <Trophy className="h-5 w-5" />
             </div>
             <div>
               <h3 className="text-base font-extrabold">Simulasi CBT &amp; Entrance Test</h3>
-              <p className="text-xs text-slate-400">Tes diagnostik baseline 18 bidang + Try Out CBT berwaktu</p>
+              <p className={`text-xs ${mutedText}`}>Tes diagnostik baseline 18 bidang + Try Out CBT berwaktu</p>
             </div>
           </div>
 
           <button
             type="button"
             onClick={onStartEntranceTest}
-            className="flex w-full items-center justify-between gap-3 rounded-2xl border border-cyan-500/40 bg-cyan-500/15 p-3.5 text-left transition active:scale-[0.99]"
+            className={`flex w-full items-center justify-between gap-3 rounded-2xl border p-3.5 text-left transition active:scale-[0.99] ${
+              dark
+                ? 'border-cyan-500/40 bg-cyan-500/15'
+                : 'border-cyan-300 bg-cyan-50 hover:bg-cyan-100/80'
+            }`}
           >
             <div className="flex items-center gap-3 min-w-0">
-              <div className="rounded-xl bg-cyan-500/20 p-2 text-cyan-300 shrink-0">
+              <div className={`rounded-xl p-2 shrink-0 ${dark ? 'bg-cyan-500/20 text-cyan-300' : 'bg-cyan-100 text-cyan-800'}`}>
                 <ClipboardCheck className="h-5 w-5" />
               </div>
               <div className="min-w-0">
-                <p className="text-xs font-extrabold text-cyan-200">
+                <p className={`text-xs font-extrabold ${dark ? 'text-cyan-200' : 'text-cyan-950'}`}>
                   Entrance Test Baseline ({manifest.specialties.length * ENTRANCE_QUESTIONS_PER_SPECIALTY} Soal — {ENTRANCE_QUESTIONS_PER_SPECIALTY}/Bidang)
                 </p>
-                <p className="text-[11px] text-slate-300 truncate">
+                <p className={`text-[11px] truncate ${dark ? 'text-slate-300' : 'text-slate-700'}`}>
                   {progress.entranceTest?.completedAt
                     ? `✅ Selesai • Baseline ${progress.entranceTest.baselineAccuracy}% (Tap untuk ulangi)`
                     : progress.entranceTest && Object.keys(progress.entranceTest.answers || {}).length > 0
@@ -430,7 +494,7 @@ export function QuizHubPage({
                 </p>
               </div>
             </div>
-            <Play className="h-4 w-4 shrink-0 text-cyan-300" fill="currentColor" />
+            <Play className={`h-4 w-4 shrink-0 ${dark ? 'text-cyan-300' : 'text-cyan-700'}`} fill="currentColor" />
           </button>
 
           <div className="grid grid-cols-2 gap-2.5">
@@ -442,16 +506,19 @@ export function QuizHubPage({
             ].map((item) => (
               <button
                 key={item.count}
+                type="button"
                 onClick={() => onStartCbt(item.count)}
                 className={`flex flex-col items-start rounded-2xl border p-3.5 text-left transition active:scale-[0.98] ${
-                  dark ? 'border-slate-800 bg-slate-950/60 hover:border-amber-500/40' : 'border-slate-200 bg-slate-50'
+                  dark
+                    ? 'border-slate-800 bg-slate-950/60 hover:border-amber-500/40'
+                    : 'border-slate-200 bg-slate-50 hover:border-amber-400'
                 }`}
               >
-                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-400">
+                <span className={`inline-flex items-center gap-1 text-[11px] font-bold ${dark ? 'text-amber-400' : 'text-amber-700'}`}>
                   <Clock className="h-3.5 w-3.5" /> {item.mins} Menit
                 </span>
                 <span className="mt-1.5 text-sm font-extrabold">{item.label}</span>
-                <span className="text-[11px] text-slate-400">Pembahasan keluar di akhir</span>
+                <span className={`text-[11px] ${mutedText}`}>Pembahasan keluar di akhir</span>
               </button>
             ))}
           </div>

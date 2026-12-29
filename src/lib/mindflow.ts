@@ -109,11 +109,42 @@ export function matchesCategoryFilter(q: Question, categoryFilter: string): bool
       (q.alsoIn || []).some((t) => t.startsWith('Intensive UKDI Feb 27'))
     );
   }
+  if (categoryFilter === 'try_out') {
+    return q.sourceCategory === 'try_out' || q.sourceCategory === 'Tryout';
+  }
   if (categoryFilter.startsWith('provider:')) {
     const provName = categoryFilter.slice('provider:'.length);
     return (q.sourceProvider || 'Mediko') === provName;
   }
   return q.sourceCategory === categoryFilter;
+}
+
+const SOURCE_CATEGORY_LABELS: Record<string, string> = {
+  try_out: 'Try Out',
+  Tryout: 'Try Out',
+  Utama: 'Bank Utama',
+  intensive_feb27: 'Intensive Feb 27',
+  fast_uc: 'Fast UC',
+  post_test: 'Post Test',
+  pre_test: 'Pre Test',
+  soal_pendalaman: 'Soal Pendalaman',
+  drilling: 'Drilling Soal',
+  to_akbar: 'TO Akbar',
+  baper: 'Kelon Baper',
+  prediksi: 'Kelon Prediksi',
+  jawara: 'TO Jawara',
+  recall: 'Recall UKNPDPD',
+  coretan: 'Coretan Bimbel',
+  latihan: 'Latihan Soal',
+  materi: 'Materi Kelas',
+  ukomnas: 'UKOMNAS',
+  free_to: 'Free TO',
+};
+
+export function formatSourceCategoryLabel(category: string): string {
+  const key = (category || '').trim();
+  if (!key) return 'Bank Soal';
+  return SOURCE_CATEGORY_LABELS[key] || key.replace(/_/g, ' ');
 }
 
 export interface MindflowOptionBreakdown {
@@ -128,6 +159,7 @@ export interface MindflowOptionBreakdown {
 export interface MindflowWhyAnswer {
   answerKey: string;
   answerText: string;
+  diagnosis?: string;
   keyUncertain: boolean;
   keyInferred: boolean;
   focusKey: QuestionFocus;
@@ -264,12 +296,20 @@ function selectBestSubtopicPoint(
   stem: string
 ): string | undefined {
   if (!subtopic) return undefined;
-  type PoolItem = { text: string; kind: 'management' | 'diagnostics' | 'keyClue' | 'patho' | 'summary' };
+  type PoolItem = {
+    text: string;
+    kind: 'management' | 'diagnostics' | 'keyClue' | 'patho' | 'etiology' | 'prevention' | 'complication' | 'definition' | 'summary';
+  };
   const pool: PoolItem[] = [];
   for (const m of subtopic.management || []) pool.push({ text: m, kind: 'management' });
   for (const d of subtopic.diagnostics || []) pool.push({ text: d, kind: 'diagnostics' });
+  for (const cf of subtopic.clinicalFeatures || []) pool.push({ text: cf, kind: 'keyClue' });
   for (const k of subtopic.keyClues || []) pool.push({ text: k, kind: 'keyClue' });
+  for (const et of subtopic.etiology || []) pool.push({ text: et, kind: 'etiology' });
+  for (const pr of subtopic.prevention || []) pool.push({ text: pr, kind: 'prevention' });
+  for (const cp of subtopic.complications || []) pool.push({ text: cp, kind: 'complication' });
   if (subtopic.pathophysiology) pool.push({ text: subtopic.pathophysiology, kind: 'patho' });
+  if (subtopic.definition) pool.push({ text: subtopic.definition, kind: 'definition' });
   if (subtopic.summary) pool.push({ text: subtopic.summary, kind: 'summary' });
   if (pool.length === 0) return undefined;
 
@@ -292,7 +332,9 @@ function selectBestSubtopicPoint(
     if (ansOverlap > 0 || score >= 7) {
       if (focusKey === 'terapi' && item.kind === 'management') score += 2;
       else if (focusKey === 'pemeriksaan' && item.kind === 'diagnostics') score += 2;
-      else if (focusKey === 'patofisiologi' && item.kind === 'patho') score += 2;
+      else if (focusKey === 'patofisiologi' && (item.kind === 'patho' || item.kind === 'etiology')) score += 2;
+      else if (focusKey === 'pencegahan' && item.kind === 'prevention') score += 2;
+      else if (focusKey === 'diagnosis' && (item.kind === 'keyClue' || item.kind === 'definition')) score += 2;
     }
     if (score > bestScore) {
       bestScore = score;
@@ -300,7 +342,7 @@ function selectBestSubtopicPoint(
     }
   }
 
-  return bestScore >= 2 ? bestText : subtopic.summary || bestText;
+  return bestScore >= 2 ? bestText : subtopic.definition || subtopic.summary || bestText;
 }
 
 function findClientClassificationContrast(
@@ -486,6 +528,7 @@ export function buildQuestionMindflow(
     clues,
     hasQuestionImage: Boolean(q.image),
     theoryConcepts,
+    diagnosis: (q.diagnosis || '').trim() || undefined,
     subtopicId: studySubtopic?.id,
     subtopicTitle: studySubtopic?.title || topic?.title,
     subtopicSkdi: studySubtopic?.skdi || topic?.skdi,

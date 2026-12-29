@@ -17,7 +17,7 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import { loadClassifications, loadSpecialtyMaterials, loadSpecialtyTopics } from '../lib/dataLoader';
-import { isKeyUncertain } from '../lib/mindflow';
+import { formatSourceCategoryLabel, isKeyUncertain } from '../lib/mindflow';
 import { triggerHaptic } from '../lib/motivation';
 import type { SRSRating } from '../lib/srs';
 import type {
@@ -323,13 +323,69 @@ export function QuizSession({
     return { total, ok, pct: total ? Math.round((ok / total) * 100) : 0, weightedPct, perSpec };
   }, [cbtSubmitted, questions, selectedByIdx, specMap]);
 
+  // Desktop keyboard shortcuts: A-E or 1-5 to pick option, ArrowLeft/ArrowRight to navigate
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (showNavGrid || showExitConfirm || zoomImage || activeResource || feedbackModalOpen) return;
+      const target = e.target as HTMLElement | null;
+      if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+      if (!q) return;
+
+      const key = e.key;
+      if (key === 'ArrowLeft') {
+        if (idx > 0) {
+          e.preventDefault();
+          setIdx((i) => Math.max(0, i - 1));
+        }
+        return;
+      }
+      if (key === 'ArrowRight') {
+        if (idx + 1 < questions.length) {
+          e.preventDefault();
+          setIdx((i) => Math.min(questions.length - 1, i + 1));
+        }
+        return;
+      }
+
+      const numMap: Record<string, string> = { '1': 'A', '2': 'B', '3': 'C', '4': 'D', '5': 'E' };
+      const upper = key.toUpperCase();
+      const letter = ['A', 'B', 'C', 'D', 'E'].includes(upper) ? upper : numMap[key];
+      if (!letter || !q.options[letter as 'A' | 'B' | 'C' | 'D' | 'E']) return;
+
+      if (!optionsUnlocked) return;
+      const curRevealed = config.mode === 'cbt' ? cbtSubmitted : Boolean(revealedByIdx[idx]);
+      if (config.mode !== 'cbt' && curRevealed) return;
+      if (config.mode === 'cbt' && cbtSubmitted) return;
+
+      e.preventDefault();
+      handleSelectOption(letter);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
   if (!q) {
     return (
-      <div className="p-6 text-center">
-        <p className="text-slate-400">Tidak ada soal pada filter ini.</p>
-        <button onClick={() => onExit()} className="mt-4 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white">
-          Kembali
-        </button>
+      <div className={`min-h-screen flex items-center justify-center p-6 ${dark ? 'bg-slate-950 text-slate-100' : 'bg-slate-50 text-slate-900'}`}>
+        <div
+          className={`w-full max-w-sm rounded-3xl border p-6 text-center space-y-3 shadow-sm ${
+            dark ? 'border-slate-800 bg-slate-900' : 'border-slate-200 bg-white'
+          }`}
+        >
+          <p className="text-base font-extrabold">Tidak ada soal pada kombinasi filter ini</p>
+          <p className={`text-xs leading-relaxed ${dark ? 'text-slate-400' : 'text-slate-600'}`}>
+            Filter <strong>{config.subtitle}</strong> pada <strong>{config.title}</strong> belum memiliki soal yang cocok dengan filter kualitas saat ini. Coba ganti sumber atau pilih &ldquo;Semua Sumber&rdquo;.
+          </p>
+          <button
+            type="button"
+            onClick={() => onExit()}
+            className="mt-2 inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 px-5 py-2.5 text-sm font-bold text-white transition-colors"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Kembali ke Bank Soal
+          </button>
+        </div>
       </div>
     );
   }
@@ -476,6 +532,8 @@ export function QuizSession({
     onExit({ answered, correct, bySpec });
   };
 
+  const mutedText = dark ? 'text-slate-400' : 'text-slate-600';
+
   return (
     <div className={`min-h-screen pb-28 ${dark ? 'bg-slate-950 text-slate-100' : 'bg-slate-50 text-slate-900'}`}>
       {/* Top Quiz Header */}
@@ -486,6 +544,7 @@ export function QuizSession({
       >
         <div className="mx-auto flex max-w-lg items-center justify-between gap-2">
           <button
+            type="button"
             onClick={() => {
               if (needsCbtExitConfirm) setShowExitConfirm(true);
               else finishAndClose();
@@ -502,14 +561,20 @@ export function QuizSession({
             <span className="text-xs font-bold tracking-wide">
               Soal {idx + 1} / {questions.length}
             </span>
-            <span className="text-[10px] text-slate-400 truncate max-w-[160px]">{config.title}</span>
+            <span className={`text-[10px] truncate max-w-[160px] ${mutedText}`}>{config.title}</span>
           </div>
 
           <div className="flex items-center gap-1.5">
             {config.mode === 'cbt' && Boolean(config.timeLimitSec) && (
               <span
                 className={`flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-mono font-bold ${
-                  secondsLeft < 300 ? 'bg-rose-500/20 text-rose-400' : 'bg-amber-500/15 text-amber-400'
+                  secondsLeft < 300
+                    ? dark
+                      ? 'bg-rose-500/20 text-rose-300'
+                      : 'bg-rose-100 text-rose-800'
+                    : dark
+                      ? 'bg-amber-500/15 text-amber-300'
+                      : 'bg-amber-100 text-amber-900'
                 }`}
               >
                 <Clock className="h-3.5 w-3.5" />
@@ -517,20 +582,30 @@ export function QuizSession({
               </span>
             )}
             {config.isEntranceTest && !cbtSubmitted && (
-              <span className="rounded-lg bg-emerald-500/15 px-2 py-1 text-[11px] font-extrabold text-emerald-400">
+              <span
+                className={`rounded-lg px-2 py-1 text-[11px] font-extrabold ${
+                  dark ? 'bg-emerald-500/15 text-emerald-300' : 'bg-emerald-100 text-emerald-800'
+                }`}
+              >
                 {answeredCount}/{questions.length}
               </span>
             )}
             {combo >= 2 && config.mode !== 'cbt' && (
-              <span className="flex items-center gap-0.5 rounded-lg bg-orange-500/20 px-2 py-1 text-xs font-bold text-orange-400">
+              <span
+                className={`flex items-center gap-0.5 rounded-lg px-2 py-1 text-xs font-bold ${
+                  dark ? 'bg-orange-500/20 text-orange-300' : 'bg-orange-100 text-orange-800'
+                }`}
+              >
                 <Flame className="h-3.5 w-3.5" />
                 {combo}x
               </span>
             )}
             <button
+              type="button"
               onClick={() => setShowNavGrid(true)}
               className={`rounded-xl p-1.5 ${dark ? 'bg-slate-800 text-slate-300' : 'bg-slate-100 text-slate-600'}`}
               title="Daftar Nomor"
+              aria-label="Daftar Nomor Soal"
             >
               <Grid className="h-4 w-4" />
             </button>
@@ -538,7 +613,7 @@ export function QuizSession({
         </div>
 
         {/* Progress Bar */}
-        <div className="mx-auto mt-2 h-1.5 max-w-lg overflow-hidden rounded-full bg-slate-800/50">
+        <div className={`mx-auto mt-2 h-1.5 max-w-lg overflow-hidden rounded-full ${dark ? 'bg-slate-800/70' : 'bg-slate-200'}`}>
           <div
             className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-cyan-400 transition-all duration-300"
             style={{ width: `${((idx + 1) / questions.length) * 100}%` }}
@@ -548,7 +623,13 @@ export function QuizSession({
 
       <main className="mx-auto max-w-lg space-y-4 px-4 pt-4">
         {entranceNotice && (
-          <div className="rounded-2xl border border-amber-500/40 bg-amber-500/15 px-3.5 py-2.5 text-xs font-semibold text-amber-200">
+          <div
+            className={`rounded-2xl border px-3.5 py-2.5 text-xs font-semibold ${
+              dark
+                ? 'border-amber-500/40 bg-amber-500/15 text-amber-200'
+                : 'border-amber-300 bg-amber-50 text-amber-950'
+            }`}
+          >
             {entranceNotice}
           </div>
         )}
@@ -558,13 +639,17 @@ export function QuizSession({
           <div
             className={`space-y-3 rounded-2xl border p-4 ${
               (config.isEntranceTest ? cbtScore.weightedPct : cbtScore.pct) >= 66
-                ? 'border-emerald-500/40 bg-emerald-500/10'
-                : 'border-rose-500/40 bg-rose-500/10'
+                ? dark
+                  ? 'border-emerald-500/40 bg-emerald-500/10'
+                  : 'border-emerald-300 bg-emerald-50'
+                : dark
+                  ? 'border-rose-500/40 bg-rose-500/10'
+                  : 'border-rose-300 bg-rose-50'
             }`}
           >
             <div className="flex items-center justify-between gap-2">
               <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                <p className={`text-xs font-semibold uppercase tracking-wider ${mutedText}`}>
                   {config.isEntranceTest ? 'Hasil Baseline Entrance Test' : 'Hasil Simulasi CBT'}
                 </p>
                 <h3 className="text-2xl font-extrabold">
@@ -577,6 +662,7 @@ export function QuizSession({
                 </p>
               </div>
               <button
+                type="button"
                 onClick={finishAndClose}
                 className="shrink-0 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white"
               >
@@ -585,7 +671,7 @@ export function QuizSession({
             </div>
 
             {config.isEntranceTest && (
-              <div className="grid grid-cols-2 gap-1.5 border-t border-slate-800/60 pt-2.5">
+              <div className={`grid grid-cols-2 gap-1.5 border-t pt-2.5 ${dark ? 'border-slate-800/60' : 'border-slate-200'}`}>
                 {specialties
                   .filter((s) => cbtScore.perSpec[s.id])
                   .map((s) => {
@@ -594,12 +680,26 @@ export function QuizSession({
                     return (
                       <div
                         key={s.id}
-                        className="flex items-center justify-between rounded-lg bg-slate-950/50 px-2.5 py-1.5 text-[11px]"
+                        className={`flex items-center justify-between rounded-lg px-2.5 py-1.5 text-[11px] ${
+                          dark ? 'bg-slate-950/50' : 'bg-white border border-slate-200'
+                        }`}
                       >
-                        <span className="truncate font-semibold text-slate-300">{s.shortName}</span>
+                        <span className={`truncate font-semibold ${dark ? 'text-slate-300' : 'text-slate-700'}`}>
+                          {s.shortName}
+                        </span>
                         <span
                           className={`font-extrabold ${
-                            p >= 70 ? 'text-emerald-400' : p >= 50 ? 'text-amber-400' : 'text-rose-400'
+                            p >= 70
+                              ? dark
+                                ? 'text-emerald-400'
+                                : 'text-emerald-700'
+                              : p >= 50
+                                ? dark
+                                  ? 'text-amber-400'
+                                  : 'text-amber-700'
+                                : dark
+                                  ? 'text-rose-400'
+                                  : 'text-rose-700'
                           }`}
                         >
                           {p}% ({st.c}/{st.t})
@@ -658,7 +758,7 @@ export function QuizSession({
                 dark ? 'bg-slate-800/70 text-slate-300' : 'bg-slate-200 text-slate-700'
               }`}
             >
-              {q.sourceBatch} • {q.sourceCategory.replace('_', ' ')}
+              {q.sourceBatch} • {formatSourceCategoryLabel(q.sourceCategory)}
             </span>
             {q.asalSoal && (
               <span
@@ -691,6 +791,7 @@ export function QuizSession({
 
           <div className="flex items-center gap-1.5">
             <button
+              type="button"
               onClick={() => {
                 setFlagged((prev) => {
                   const next = new Set(prev);
@@ -701,25 +802,32 @@ export function QuizSession({
               }}
               className={`rounded-lg p-1.5 ${
                 flagged.has(idx)
-                  ? 'bg-amber-500/20 text-amber-400'
+                  ? dark
+                    ? 'bg-amber-500/20 text-amber-300'
+                    : 'bg-amber-100 text-amber-800'
                   : dark
-                  ? 'bg-slate-800 text-slate-400'
-                  : 'bg-slate-200 text-slate-600'
+                    ? 'bg-slate-800 text-slate-400'
+                    : 'bg-slate-200 text-slate-600'
               }`}
               title="Tandai ragu-ragu"
+              aria-label="Tandai soal ragu-ragu"
             >
               <Flag className="h-4 w-4" />
             </button>
             <button
+              type="button"
               onClick={() => onToggleBookmark(q.id)}
               className={`rounded-lg p-1.5 ${
                 isBookmarked
-                  ? 'bg-cyan-500/20 text-cyan-400'
+                  ? dark
+                    ? 'bg-cyan-500/20 text-cyan-300'
+                    : 'bg-cyan-100 text-cyan-800'
                   : dark
-                  ? 'bg-slate-800 text-slate-400'
-                  : 'bg-slate-200 text-slate-600'
+                    ? 'bg-slate-800 text-slate-400'
+                    : 'bg-slate-200 text-slate-600'
               }`}
               title="Simpan bookmark"
+              aria-label="Simpan bookmark soal"
             >
               <Bookmark className="h-4 w-4" fill={isBookmarked ? 'currentColor' : 'none'} />
             </button>
@@ -743,20 +851,23 @@ export function QuizSession({
           </div>
 
           {imgUrl && (
-            <div className="mt-3 relative">
+            <button
+              type="button"
+              onClick={() => setZoomImage(imgUrl)}
+              aria-label="Perbesar gambar klinis kasus"
+              className="mt-3 relative block w-full cursor-zoom-in text-left"
+            >
               <img
                 src={imgUrl}
                 alt="Gambar Klinis Kasus"
-                onClick={() => setZoomImage(imgUrl)}
-                className="max-h-64 w-full cursor-zoom-in rounded-xl border border-slate-700/50 object-contain bg-black/30"
+                className={`max-h-64 w-full rounded-xl border object-contain ${
+                  dark ? 'border-slate-700/60 bg-black/30' : 'border-slate-200 bg-slate-100'
+                }`}
               />
-              <button
-                onClick={() => setZoomImage(imgUrl)}
-                className="absolute bottom-2 right-2 flex items-center gap-1 rounded-lg bg-black/70 px-2 py-1 text-[11px] text-white"
-              >
+              <span className="absolute bottom-2 right-2 flex items-center gap-1 rounded-lg bg-black/75 px-2 py-1 text-[11px] font-semibold text-white">
                 <ZoomIn className="h-3.5 w-3.5" /> Zoom
-              </button>
-            </div>
+              </span>
+            </button>
           )}
 
           {/* Clinical Keywords Hint Toggle */}
@@ -764,17 +875,33 @@ export function QuizSession({
             <div className="mt-3">
               {!showKeywords ? (
                 <button
+                  type="button"
                   onClick={() => setShowKeywords(true)}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-500/10 px-2.5 py-1 text-xs font-medium text-cyan-400 hover:bg-cyan-500/20"
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold ${
+                    dark
+                      ? 'bg-cyan-500/10 text-cyan-300 hover:bg-cyan-500/20'
+                      : 'bg-cyan-50 text-cyan-800 border border-cyan-200 hover:bg-cyan-100'
+                  }`}
                 >
                   <Lightbulb className="h-3.5 w-3.5" />
                   Intip Kata Kunci Klinis ({q.keywords.length})
                 </button>
               ) : (
-                <div className="flex flex-wrap gap-1.5 rounded-xl bg-cyan-500/10 p-2.5">
-                  <span className="text-[11px] font-semibold text-cyan-400 mr-1">Kata Kunci:</span>
+                <div
+                  className={`flex flex-wrap gap-1.5 rounded-xl p-2.5 ${
+                    dark ? 'bg-cyan-500/10' : 'bg-cyan-50 border border-cyan-200'
+                  }`}
+                >
+                  <span className={`text-[11px] font-bold mr-1 ${dark ? 'text-cyan-300' : 'text-cyan-900'}`}>
+                    Kata Kunci:
+                  </span>
                   {q.keywords.map((kw, i) => (
-                    <span key={i} className="rounded-md bg-cyan-500/20 px-2 py-0.5 text-[11px] text-cyan-200">
+                    <span
+                      key={i}
+                      className={`rounded-md px-2 py-0.5 text-[11px] font-medium ${
+                        dark ? 'bg-cyan-500/20 text-cyan-200' : 'bg-white text-cyan-900 border border-cyan-200'
+                      }`}
+                    >
                       {kw}
                     </span>
                   ))}
@@ -791,16 +918,21 @@ export function QuizSession({
               dark ? 'border-emerald-500/30 bg-emerald-950/20' : 'border-emerald-200 bg-emerald-50'
             }`}
           >
-            <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-400">
+            <div
+              className={`mx-auto flex h-10 w-10 items-center justify-center rounded-full ${
+                dark ? 'bg-emerald-500/20 text-emerald-400' : 'bg-emerald-100 text-emerald-700'
+              }`}
+            >
               <Sparkles className="h-5 w-5" />
             </div>
             <div>
               <h4 className="text-sm font-bold">Mode Active Recall Aktif!</h4>
-              <p className="mt-1 text-xs text-slate-400">
+              <p className={`mt-1 text-xs ${mutedText}`}>
                 Pikirkan diagnosis, pemeriksaan penunjang, atau tatalaksana terbaik di kepala Anda sebelum melihat pilihan A–E.
               </p>
             </div>
             <button
+              type="button"
               onClick={() => {
                 triggerHaptic(progress.settings.haptics, 10);
                 setOptionsUnlocked(true);
@@ -846,6 +978,7 @@ export function QuizSession({
                 return (
                   <button
                     key={letter}
+                    type="button"
                     onClick={() => handleSelectOption(letter)}
                     className={`flex w-full items-start gap-3 rounded-2xl border p-3.5 text-left transition-all active:scale-[0.99] ${style}`}
                   >
@@ -865,9 +998,11 @@ export function QuizSession({
                       {letter}
                     </span>
                     <span className={`flex-1 leading-snug ${progress.settings.fontSize === 'large' ? 'text-[15px]' : 'text-sm'}`}>{q.options[letter]}</span>
-                    {isRevealed && isAnswer && <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-400 mt-0.5" />}
+                    {isRevealed && isAnswer && (
+                      <CheckCircle2 className={`h-5 w-5 shrink-0 mt-0.5 ${dark ? 'text-emerald-400' : 'text-emerald-600'}`} />
+                    )}
                     {isRevealed && isSelected && !keyUncertain && !isAnswer && (
-                      <XCircle className="h-5 w-5 shrink-0 text-rose-400 mt-0.5" />
+                      <XCircle className={`h-5 w-5 shrink-0 mt-0.5 ${dark ? 'text-rose-400' : 'text-rose-600'}`} />
                     )}
                   </button>
                 );
@@ -909,15 +1044,19 @@ export function QuizSession({
       >
         <div className="mx-auto flex max-w-lg items-center justify-between gap-3">
           <button
+            type="button"
             disabled={idx === 0}
             onClick={() => setIdx((i) => Math.max(0, i - 1))}
-            className="flex items-center gap-1 rounded-xl border border-slate-700 px-4 py-2.5 text-xs font-bold disabled:opacity-35"
+            className={`flex items-center gap-1 rounded-xl border px-4 py-2.5 text-xs font-bold disabled:opacity-35 ${
+              dark ? 'border-slate-700 text-slate-200' : 'border-slate-300 text-slate-700'
+            }`}
           >
             <ArrowLeft className="h-4 w-4" /> Prev
           </button>
 
           {config.mode === 'cbt' && !cbtSubmitted && (
             <button
+              type="button"
               onClick={handleFinishCbt}
               className={`rounded-xl px-4 py-2.5 text-xs font-bold text-white ${
                 config.isEntranceTest && answeredCount === questions.length
@@ -933,6 +1072,7 @@ export function QuizSession({
 
           {idx + 1 < questions.length ? (
             <button
+              type="button"
               onClick={() => setIdx((i) => Math.min(questions.length - 1, i + 1))}
               className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 py-2.5 text-xs font-extrabold text-white shadow-md shadow-emerald-600/20"
             >
@@ -940,6 +1080,7 @@ export function QuizSession({
             </button>
           ) : (
             <button
+              type="button"
               onClick={finishAndClose}
               className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-cyan-600 py-2.5 text-xs font-extrabold text-white"
             >
@@ -956,6 +1097,8 @@ export function QuizSession({
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-sm font-bold">Navigasi Nomor ({questions.length} Soal)</h3>
               <button
+                type="button"
+                aria-label="Tutup navigasi nomor"
                 onClick={() => setShowNavGrid(false)}
                 className={`rounded-full p-1 ${dark ? 'bg-slate-800 text-slate-300' : 'bg-slate-200 text-slate-700'}`}
               >
@@ -970,6 +1113,7 @@ export function QuizSession({
                 return (
                   <button
                     key={item.id}
+                    type="button"
                     onClick={() => {
                       setIdx(i);
                       setShowNavGrid(false);
@@ -1010,7 +1154,7 @@ export function QuizSession({
             }`}
           >
             <h3 className="text-base font-black">Keluar dari Simulasi CBT?</h3>
-            <p className="text-xs text-slate-400 leading-relaxed">
+            <p className={`text-xs leading-relaxed ${mutedText}`}>
               Kamu sudah menjawab {answeredCount} dari {questions.length} soal dan CBT belum dikumpulkan. Jika keluar sekarang, jawaban CBT belum dinilai.
             </p>
             <div className="grid grid-cols-2 gap-2">

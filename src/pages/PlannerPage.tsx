@@ -91,6 +91,12 @@ export function PlannerPage({
     return c;
   }, [schedule]);
 
+  const totalPhaseDays = Math.max(1, phaseCounts.Fondasi + phaseCounts.Penguatan + phaseCounts.Simulasi);
+  const fondasiPct = Math.round((phaseCounts.Fondasi / totalPhaseDays) * 100);
+  const penguatanPct = Math.round((phaseCounts.Penguatan / totalPhaseDays) * 100);
+  const simulasiPct = Math.max(0, 100 - fondasiPct - penguatanPct);
+  const mutedText = dark ? 'text-slate-400' : 'text-slate-600';
+
   return (
     <div className="space-y-4 pb-6">
       {/* Target Configuration Card */}
@@ -102,13 +108,16 @@ export function PlannerPage({
         <div className="flex items-center justify-between">
           <div>
             <h2 className="text-base font-extrabold">Jadwal Target UKMPPD</h2>
-            <p className="text-xs text-slate-400">
+            <p className={`text-xs ${mutedText}`}>
               {daysLeft} hari menuju ujian • {schedule.length} sesi belajar terjadwal
             </p>
           </div>
           <button
+            type="button"
             onClick={onRebalance}
-            className="inline-flex items-center gap-1 rounded-xl bg-cyan-500/15 px-3 py-1.5 text-xs font-bold text-cyan-400"
+            className={`inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-bold ${
+              dark ? 'bg-cyan-500/15 text-cyan-300' : 'bg-cyan-50 text-cyan-800 border border-cyan-200'
+            }`}
             title="Atur ulang jadwal kalau sempat bolos"
           >
             <RefreshCw className="h-3.5 w-3.5" /> Reschedule
@@ -117,8 +126,11 @@ export function PlannerPage({
 
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="text-[11px] font-semibold text-slate-400">Tanggal Target Ujian</label>
+            <label htmlFor="planner-exam-date" className={`text-[11px] font-semibold ${mutedText}`}>
+              Tanggal Target Ujian
+            </label>
             <input
+              id="planner-exam-date"
               type="date"
               value={cfg.examDate}
               onChange={(e) => onUpdatePlan({ ...cfg, examDate: e.target.value })}
@@ -128,8 +140,11 @@ export function PlannerPage({
             />
           </div>
           <div>
-            <label className="text-[11px] font-semibold text-slate-400">Jam Pengingat</label>
+            <label htmlFor="planner-reminder-time" className={`text-[11px] font-semibold ${mutedText}`}>
+              Jam Pengingat
+            </label>
             <input
+              id="planner-reminder-time"
               type="time"
               value={cfg.reminderTime}
               onChange={(e) => onUpdatePlan({ ...cfg, reminderTime: e.target.value })}
@@ -142,10 +157,15 @@ export function PlannerPage({
 
         <div>
           <div className="flex justify-between text-xs">
-            <span className="font-semibold text-slate-400">Durasi Belajar Harian</span>
-            <span className="font-extrabold text-emerald-400">{cfg.dailyMinutes} menit/hari</span>
+            <label htmlFor="planner-daily-minutes" className={`font-semibold ${mutedText}`}>
+              Durasi Belajar Harian
+            </label>
+            <span className={`font-extrabold ${dark ? 'text-emerald-400' : 'text-emerald-700'}`}>
+              {cfg.dailyMinutes} menit/hari
+            </span>
           </div>
           <input
+            id="planner-daily-minutes"
             type="range"
             min={20}
             max={180}
@@ -157,16 +177,22 @@ export function PlannerPage({
         </div>
 
         <div>
-          <p className="mb-1.5 text-[11px] font-semibold text-slate-400">Hari Aktif Belajar</p>
+          <p className={`mb-1.5 text-[11px] font-semibold ${mutedText}`}>Hari Aktif Belajar</p>
           <div className="grid grid-cols-7 gap-1.5">
             {DAY_LABELS.map((lbl, dow) => {
               const active = cfg.activeDays.includes(dow);
               return (
                 <button
                   key={dow}
+                  type="button"
+                  aria-pressed={active}
                   onClick={() => toggleDay(dow)}
-                  className={`rounded-xl py-2 text-xs font-bold ${
-                    active ? 'bg-emerald-600 text-white' : 'bg-slate-800/60 text-slate-500'
+                  className={`rounded-xl py-2 text-xs font-bold transition-colors ${
+                    active
+                      ? 'bg-emerald-600 text-white'
+                      : dark
+                        ? 'bg-slate-800/80 text-slate-400 hover:bg-slate-800'
+                        : 'bg-slate-100 text-slate-600 border border-slate-200 hover:bg-slate-200'
                   }`}
                 >
                   {lbl}
@@ -176,15 +202,15 @@ export function PlannerPage({
           </div>
         </div>
 
-        {/* 3-Phase Progress Bar */}
+        {/* 3-Phase Progress Bar (real phase proportions) */}
         <div className="space-y-1.5 pt-1">
-          <p className="text-[11px] font-semibold text-slate-400">Peta 3 Fase Menuju One-Shot:</p>
-          <div className="flex h-2.5 overflow-hidden rounded-full bg-slate-800">
-            <div className="bg-emerald-500" style={{ width: '60%' }} title="Fondasi" />
-            <div className="bg-cyan-500" style={{ width: '25%' }} title="Penguatan" />
-            <div className="bg-amber-500" style={{ width: '15%' }} title="Simulasi" />
+          <p className={`text-[11px] font-semibold ${mutedText}`}>Peta 3 Fase Menuju One-Shot:</p>
+          <div className={`flex h-2.5 overflow-hidden rounded-full ${dark ? 'bg-slate-800' : 'bg-slate-200'}`}>
+            <div className="bg-emerald-500" style={{ width: `${fondasiPct}%` }} title={`Fondasi (${phaseCounts.Fondasi} hr)`} />
+            <div className="bg-cyan-500" style={{ width: `${penguatanPct}%` }} title={`Penguatan (${phaseCounts.Penguatan} hr)`} />
+            <div className="bg-amber-500" style={{ width: `${simulasiPct}%` }} title={`Simulasi (${phaseCounts.Simulasi} hr)`} />
           </div>
-          <div className="flex justify-between text-[10px] text-slate-400">
+          <div className={`flex justify-between text-[10px] font-medium ${mutedText}`}>
             <span>🟢 Fondasi ({phaseCounts.Fondasi} hr)</span>
             <span>🔵 Penguatan ({phaseCounts.Penguatan} hr)</span>
             <span>🟠 Simulasi ({phaseCounts.Simulasi} hr)</span>
@@ -194,24 +220,34 @@ export function PlannerPage({
         {/* Alarm / Calendar Export Buttons */}
         <div className="grid grid-cols-2 gap-2 pt-1">
           <button
+            type="button"
             onClick={handleEnableNotifications}
-            className="flex items-center justify-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 py-2.5 text-xs font-bold text-amber-300"
+            className={`flex items-center justify-center gap-1.5 rounded-xl border py-2.5 text-xs font-bold ${
+              dark
+                ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
+                : 'border-amber-300 bg-amber-50 text-amber-900'
+            }`}
           >
             <Bell className="h-4 w-4" /> Notifikasi HP
           </button>
           <button
+            type="button"
             onClick={handleDownloadICS}
             className="flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 py-2.5 text-xs font-bold text-white shadow"
           >
             <Download className="h-4 w-4" /> Alarm Kalender (.ics)
           </button>
         </div>
-        {notifStatus && <p className="text-[11px] text-amber-300">{notifStatus}</p>}
+        {notifStatus && (
+          <p className={`text-[11px] font-medium ${dark ? 'text-amber-300' : 'text-amber-800'}`}>
+            {notifStatus}
+          </p>
+        )}
       </section>
 
       {/* Upcoming 14-Day Schedule Agenda */}
       <section className="space-y-2.5">
-        <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+        <h3 className={`text-xs font-extrabold uppercase tracking-wider flex items-center gap-1.5 ${mutedText}`}>
           <Calendar className="h-3.5 w-3.5" /> Agenda 14 Hari Mendatang
         </h3>
         {schedule.slice(0, 14).map((day) => {
@@ -223,10 +259,12 @@ export function PlannerPage({
               key={day.date}
               className={`flex items-center justify-between rounded-2xl border p-3.5 ${
                 isToday
-                  ? 'border-emerald-500/60 bg-emerald-500/10'
+                  ? dark
+                    ? 'border-emerald-500/60 bg-emerald-500/10'
+                    : 'border-emerald-300 bg-emerald-50/80'
                   : dark
-                  ? 'border-slate-800 bg-slate-900'
-                  : 'border-slate-200 bg-white'
+                    ? 'border-slate-800 bg-slate-900'
+                    : 'border-slate-200 bg-white'
               }`}
             >
               <div className="min-w-0 flex-1">
@@ -235,25 +273,41 @@ export function PlannerPage({
                   <span
                     className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
                       day.phase === 'Fondasi'
-                        ? 'bg-emerald-500/20 text-emerald-400'
+                        ? dark
+                          ? 'bg-emerald-500/20 text-emerald-300'
+                          : 'bg-emerald-100 text-emerald-800'
                         : day.phase === 'Penguatan'
-                        ? 'bg-cyan-500/20 text-cyan-400'
-                        : 'bg-amber-500/20 text-amber-400'
+                          ? dark
+                            ? 'bg-cyan-500/20 text-cyan-300'
+                            : 'bg-cyan-100 text-cyan-800'
+                          : dark
+                            ? 'bg-amber-500/20 text-amber-300'
+                            : 'bg-amber-100 text-amber-900'
                     }`}
                   >
                     {day.phase}
                   </span>
-                  {done && <span className="text-[10px] font-bold text-emerald-400">✓ Selesai</span>}
+                  {done && (
+                    <span className={`text-[10px] font-bold ${dark ? 'text-emerald-400' : 'text-emerald-700'}`}>
+                      ✓ Selesai
+                    </span>
+                  )}
                 </div>
                 <p className="mt-1 text-xs font-bold truncate">{day.focusLabel}</p>
-                <p className="text-[11px] text-slate-400">
+                <p className={`text-[11px] ${mutedText}`}>
                   {day.targetQuestions} soal • {day.targetSrs} SRS •{' '}
                   {day.specialties.map((s) => specMap[s]?.shortName || s).join(', ')}
                 </p>
               </div>
               <button
+                type="button"
+                aria-label={`Mulai misi ${day.focusLabel}`}
                 onClick={() => onStartDayMission(day.specialties, day.targetQuestions)}
-                className="ml-2 rounded-xl bg-emerald-600/20 p-2.5 text-emerald-400 hover:bg-emerald-600 hover:text-white"
+                className={`ml-2 rounded-xl p-2.5 transition-colors ${
+                  dark
+                    ? 'bg-emerald-600/20 text-emerald-400 hover:bg-emerald-600 hover:text-white'
+                    : 'bg-emerald-100 text-emerald-700 hover:bg-emerald-600 hover:text-white'
+                }`}
               >
                 <Play className="h-4 w-4" fill="currentColor" />
               </button>

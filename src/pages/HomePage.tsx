@@ -47,7 +47,8 @@ export function HomePage({
   const effectiveTotalQuestions =
     manifest.totalQuestions + (includeExtra2025 ? manifest.extra2025TotalQuestions || 0 : 0);
   const effectiveVerifiedQuestions =
-    manifest.verifiedQuestions + (includeExtra2025 ? manifest.extra2025TotalQuestions || 0 : 0);
+    manifest.verifiedQuestions +
+    (includeExtra2025 ? manifest.extra2025VerifiedQuestions ?? manifest.extra2025TotalQuestions ?? 0 : 0);
 
   const today = todayISO();
   const daysLeft = Math.max(0, daysBetweenISO(today, progress.planConfig.examDate));
@@ -68,6 +69,8 @@ export function HomePage({
   const missionPct = todayMission
     ? Math.min(100, Math.round((answeredToday / Math.max(1, todayMission.targetQuestions)) * 100))
     : 0;
+  const mutedText = dark ? 'text-slate-400' : 'text-slate-600';
+  const trackBg = dark ? 'bg-slate-800' : 'bg-slate-200';
 
   return (
     <div className="space-y-4 pb-6">
@@ -138,7 +141,7 @@ export function HomePage({
           }`}
         >
           <div className="flex items-start gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-cyan-500/20 text-cyan-400">
+            <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl ${dark ? 'bg-cyan-500/20 text-cyan-400' : 'bg-cyan-100 text-cyan-700'}`}>
               <ClipboardCheck className="h-5 w-5" />
             </div>
             <div className="flex-1">
@@ -153,15 +156,15 @@ export function HomePage({
 
           {readiness.entranceAnswered > 0 && (
             <div className="space-y-1">
-              <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">
+              <div className={`h-2 w-full overflow-hidden rounded-full ${trackBg}`}>
                 <div
-                  className="h-full rounded-full bg-cyan-400 transition-all"
+                  className="h-full rounded-full bg-cyan-500 transition-all"
                   style={{
                     width: `${Math.min(100, Math.round((readiness.entranceAnswered / Math.max(1, readiness.entranceTotal)) * 100))}%`,
                   }}
                 />
               </div>
-              <p className="text-[11px] font-semibold text-cyan-300">
+              <p className={`text-[11px] font-semibold ${dark ? 'text-cyan-300' : 'text-cyan-800'}`}>
                 Progres tersimpan: {readiness.entranceAnswered}/{readiness.entranceTotal} soal dijawab
               </p>
             </div>
@@ -187,7 +190,7 @@ export function HomePage({
         }`}
       >
         <div className="flex items-start gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-amber-500/20 text-amber-400">
+          <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl ${dark ? 'bg-amber-500/20 text-amber-400' : 'bg-amber-100 text-amber-700'}`}>
             <Zap className="h-5 w-5" />
           </div>
           <div className="flex-1">
@@ -214,29 +217,29 @@ export function HomePage({
         >
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <CalendarCheck className="h-4 w-4 text-emerald-400" />
-              <span className="text-xs font-extrabold uppercase tracking-wider text-emerald-400">
+              <CalendarCheck className={`h-4 w-4 ${dark ? 'text-emerald-400' : 'text-emerald-600'}`} />
+              <span className={`text-xs font-extrabold uppercase tracking-wider ${dark ? 'text-emerald-400' : 'text-emerald-700'}`}>
                 Misi Jadwal Hari Ini • Fase {todayMission.phase}
               </span>
             </div>
-            <button onClick={() => onOpenTab('planner')} className="text-[11px] font-semibold text-cyan-400">
+            <button onClick={() => onOpenTab('planner')} className={`text-[11px] font-semibold ${dark ? 'text-cyan-400' : 'text-cyan-700'}`}>
               Atur Jadwal
             </button>
           </div>
 
           <h4 className="mt-2 text-base font-bold">{todayMission.focusLabel}</h4>
-          <p className="mt-0.5 text-xs text-slate-400">
+          <p className={`mt-0.5 text-xs ${mutedText}`}>
             Target: {todayMission.targetQuestions} soal + {todayMission.targetSrs} review SRS ({todayMission.estimatedMinutes} menit)
           </p>
 
           <div className="mt-3 flex items-center gap-2">
-            <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-800">
+            <div className={`h-2 flex-1 overflow-hidden rounded-full ${trackBg}`}>
               <div
                 className="h-full rounded-full bg-emerald-500 transition-all"
                 style={{ width: `${missionPct}%` }}
               />
             </div>
-            <span className="text-xs font-bold text-emerald-400">{missionPct}%</span>
+            <span className={`text-xs font-bold ${dark ? 'text-emerald-400' : 'text-emerald-700'}`}>{missionPct}%</span>
           </div>
 
           <button
@@ -251,55 +254,59 @@ export function HomePage({
       {/* Quick Action Grid */}
       <section className="grid grid-cols-2 gap-3">
         <button
+          type="button"
           onClick={onStartQuick5}
           className={`flex flex-col items-start rounded-2xl border p-3.5 text-left transition active:scale-[0.98] ${
-            dark ? 'border-slate-800 bg-slate-900 hover:border-emerald-500/40' : 'border-slate-200 bg-white'
+            dark ? 'border-slate-800 bg-slate-900 hover:border-emerald-500/40' : 'border-slate-200 bg-white hover:border-emerald-400'
           }`}
         >
-          <div className="rounded-xl bg-emerald-500/15 p-2 text-emerald-400">
+          <div className={`rounded-xl p-2 ${dark ? 'bg-emerald-500/15 text-emerald-400' : 'bg-emerald-50 text-emerald-700'}`}>
             <Zap className="h-5 w-5" />
           </div>
           <span className="mt-2.5 text-sm font-bold">5 Menit Aja!</span>
-          <span className="text-[11px] text-slate-400">3–5 soal kilat anti-mager</span>
+          <span className={`text-[11px] ${mutedText}`}>3–5 soal kilat anti-mager</span>
         </button>
 
         <button
+          type="button"
           onClick={() => onStartRandom(20)}
           className={`flex flex-col items-start rounded-2xl border p-3.5 text-left transition active:scale-[0.98] ${
-            dark ? 'border-slate-800 bg-slate-900 hover:border-cyan-500/40' : 'border-slate-200 bg-white'
+            dark ? 'border-slate-800 bg-slate-900 hover:border-cyan-500/40' : 'border-slate-200 bg-white hover:border-cyan-400'
           }`}
         >
-          <div className="rounded-xl bg-cyan-500/15 p-2 text-cyan-400">
+          <div className={`rounded-xl p-2 ${dark ? 'bg-cyan-500/15 text-cyan-400' : 'bg-cyan-50 text-cyan-700'}`}>
             <Shuffle className="h-5 w-5" />
           </div>
           <span className="mt-2.5 text-sm font-bold">Random Tiap Saat</span>
-          <span className="text-[11px] text-slate-400">Acak dari {effectiveVerifiedQuestions.toLocaleString()} soal</span>
+          <span className={`text-[11px] ${mutedText}`}>Acak dari {effectiveVerifiedQuestions.toLocaleString()} soal</span>
         </button>
 
         <button
+          type="button"
           onClick={onStartDueSrs}
           className={`flex flex-col items-start rounded-2xl border p-3.5 text-left transition active:scale-[0.98] ${
-            dark ? 'border-slate-800 bg-slate-900 hover:border-violet-500/40' : 'border-slate-200 bg-white'
+            dark ? 'border-slate-800 bg-slate-900 hover:border-violet-500/40' : 'border-slate-200 bg-white hover:border-violet-400'
           }`}
         >
-          <div className="rounded-xl bg-violet-500/15 p-2 text-violet-400">
+          <div className={`rounded-xl p-2 ${dark ? 'bg-violet-500/15 text-violet-400' : 'bg-violet-50 text-violet-700'}`}>
             <Brain className="h-5 w-5" />
           </div>
           <span className="mt-2.5 text-sm font-bold">Ulangi SRS ({dueIds.length})</span>
-          <span className="text-[11px] text-slate-400">Spaced repetition anti-lupa</span>
+          <span className={`text-[11px] ${mutedText}`}>Spaced repetition anti-lupa</span>
         </button>
 
         <button
+          type="button"
           onClick={() => weakestSpec && onStartWeakest(weakestSpec.id)}
           className={`flex flex-col items-start rounded-2xl border p-3.5 text-left transition active:scale-[0.98] ${
-            dark ? 'border-slate-800 bg-slate-900 hover:border-rose-500/40' : 'border-slate-200 bg-white'
+            dark ? 'border-slate-800 bg-slate-900 hover:border-rose-500/40' : 'border-slate-200 bg-white hover:border-rose-400'
           }`}
         >
-          <div className="rounded-xl bg-rose-500/15 p-2 text-rose-400">
+          <div className={`rounded-xl p-2 ${dark ? 'bg-rose-500/15 text-rose-400' : 'bg-rose-50 text-rose-700'}`}>
             <Target className="h-5 w-5" />
           </div>
           <span className="mt-2.5 text-sm font-bold">Serang Lemah</span>
-          <span className="text-[11px] text-slate-400 truncate w-full">
+          <span className={`text-[11px] truncate w-full ${mutedText}`}>
             Fokus: {weakestSpec?.shortName || 'Bedah'}
           </span>
         </button>
@@ -323,17 +330,17 @@ export function HomePage({
                   dark ? 'bg-teal-900 text-teal-200' : 'bg-teal-700 text-white'
                 }`}
               >
-                Materi High-Yield
+                Ensiklopedia Materi
               </span>
               <span className={`text-[11px] font-bold ${dark ? 'text-teal-300' : 'text-teal-800'}`}>
-                {Object.keys(progress.studiedSubtopics || {}).length}/{manifest.totalStudySubtopics ?? 176} subtopik dipelajari
+                {Object.keys(progress.studiedSubtopics || {}).length}/{manifest.totalStudySubtopics ?? 180} subtopik dipelajari
               </span>
             </div>
             <p className="mt-1.5 text-sm font-extrabold">
               Ringkasan 18 Stase &amp; {manifest.totalClassifications ?? 116} Tabel Klasifikasi
             </p>
             <p className={`text-[11px] mt-0.5 ${dark ? 'text-slate-300' : 'text-slate-600'}`}>
-              Catatan SKDI, jembatan keledai, diagram Mediko, &amp; kuis per subtopik
+              11 bagian penyakit lengkap, jembatan keledai, diagram Mediko, &amp; video kuliah bimbel
             </p>
           </div>
           <ArrowRight className={`h-5 w-5 shrink-0 ${dark ? 'text-teal-300' : 'text-teal-700'}`} />
