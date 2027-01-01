@@ -14,6 +14,21 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '2.6.2',
+    date: '2027-01-01',
+    title: 'Perbaikan Keandalan Cek & Terapkan Update PWA (Cache-Busted Reload, Auto-Banner & Paksa Refresh)',
+    changes: [
+      {
+        type: 'fix',
+        text: 'Memperbaiki tombol "Cek & Terapkan Update Sekarang" agar langsung memperbarui versi tanpa tertahan cache Service Worker/CDN lama: setiap build otomatis menghasilkan version.json (dikecualikan dengan strategi NetworkOnly pada Workbox), pemeriksaan membaca version.json?t=nonce dengan cache: no-store, serta jika versi baru tersedia di server langsung membersihkan precache shell/data lama + unregister SW usang (100% progres belajar di localStorage & cache gambar klinis tetap utuh) lalu memuat ulang lewat URL cache-busted (?_upd=...) yang dibersihkan otomatis setelah boot.',
+      },
+      {
+        type: 'fitur',
+        text: 'Menambahkan deteksi update otomatis ringan di Web/PWA (muncul banner "Update vX.Y.Z tersedia!" dengan tombol Terapkan 1-ketuk saat dibuka online atau kembali dari latar belakang), umpan balik status langkah-demi-langkah, serta tombol "Paksa Refresh & Bersihkan Cache" di Pengaturan sebagai jalan pintas instan bila browser masih memegang versi lama.',
+      },
+    ],
+  },
+  {
     version: '2.6.1',
     date: '2027-01-01',
     title: 'Study Planner Adaptif Penuh: Rekalkulasi Otomatis Interval Video & Penyesuaian Target Harian',

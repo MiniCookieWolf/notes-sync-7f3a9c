@@ -50,6 +50,7 @@ import {
 } from '../lib/feedback';
 import {
   checkAndApplyPwaUpdate,
+  forceHardRefreshPwa,
   getPwaState,
   getStorageInfo,
   isNativeApp,
@@ -153,10 +154,12 @@ export function SettingsPage({
   const [offlineState, setOfflineState] = useState<'idle' | 'loading' | 'done'>('idle');
   const [offlineMsg, setOfflineMsg] = useState('');
   const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [forcingRefresh, setForcingRefresh] = useState(false);
   const [updateResult, setUpdateResult] = useState<UpdateCheckResult | null>(null);
   const [pwaState, setPwaState] = useState<PwaState>(() => getPwaState());
   const [installingPwa, setInstallingPwa] = useState(false);
   const [pwaUpdateMsg, setPwaUpdateMsg] = useState('');
+  const [pwaUpdateStatus, setPwaUpdateStatus] = useState<'idle' | 'updated' | 'up_to_date' | 'error'>('idle');
   const [storageInfo, setStorageInfo] = useState<{
     persisted: boolean;
     usageMb: number | null;
@@ -214,16 +217,31 @@ export function SettingsPage({
   const handleCheckUpdate = async () => {
     setCheckingUpdate(true);
     setPwaUpdateMsg('');
+    setPwaUpdateStatus('idle');
     try {
       if (nativeApp) {
         const res = await checkForAppUpdate();
         setUpdateResult(res);
       } else {
-        const res = await checkAndApplyPwaUpdate();
+        const res = await checkAndApplyPwaUpdate((step) => setPwaUpdateMsg(step));
+        setPwaUpdateStatus(res.status);
         setPwaUpdateMsg(res.message);
       }
     } finally {
       setCheckingUpdate(false);
+    }
+  };
+
+  const handleForceHardRefresh = async () => {
+    setForcingRefresh(true);
+    setPwaUpdateMsg('');
+    setPwaUpdateStatus('idle');
+    try {
+      const res = await forceHardRefreshPwa((step) => setPwaUpdateMsg(step));
+      setPwaUpdateStatus(res.status);
+      setPwaUpdateMsg(res.message);
+    } finally {
+      setForcingRefresh(false);
     }
   };
 
@@ -572,10 +590,14 @@ export function SettingsPage({
       {/* Section 0b: Pembaruan Aplikasi */}
       <section className={cardCls}>
         <div className="flex items-center justify-between">
-          <p className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
+          <p className={`text-[11px] font-extrabold uppercase tracking-wider ${dark ? 'text-slate-400' : 'text-slate-500'}`}>
             {nativeApp ? 'Pembaruan Aplikasi (APK)' : 'Pembaruan Aplikasi (Web App)'}
           </p>
-          <span className="rounded-lg bg-emerald-500/15 px-2 py-0.5 font-mono text-[11px] font-bold text-emerald-400">
+          <span
+            className={`rounded-lg px-2 py-0.5 font-mono text-[11px] font-bold ${
+              dark ? 'bg-emerald-500/15 text-emerald-400' : 'bg-emerald-100 text-emerald-800'
+            }`}
+          >
             v{APP_VERSION}
           </span>
         </div>
@@ -644,21 +666,54 @@ export function SettingsPage({
             )}
           </>
         ) : (
-          <div className="space-y-2">
-            <p className="text-[11px] text-slate-400 leading-relaxed">
-              Pembaruan otomatis terunduh saat dibuka online — tidak perlu download atau install ulang file APK.
+          <div className="space-y-2.5">
+            <p className={`text-[11px] leading-relaxed ${dark ? 'text-slate-400' : 'text-slate-600'}`}>
+              Cek langsung ke server melewati cache browser/CDN. Jika versi baru tersedia, cache aplikasi lama dibersihkan otomatis tanpa menghapus progres belajar.
             </p>
             <button
               type="button"
-              disabled={checkingUpdate}
+              disabled={checkingUpdate || forcingRefresh}
               onClick={handleCheckUpdate}
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-cyan-600 py-2.5 text-xs font-extrabold text-white disabled:opacity-60 active:scale-[0.99]"
             >
               <RefreshCw className={`h-4 w-4 ${checkingUpdate ? 'animate-spin' : ''}`} />
               {checkingUpdate ? 'Memeriksa Update Web...' : 'Cek & Terapkan Update Sekarang'}
             </button>
+            <button
+              type="button"
+              disabled={checkingUpdate || forcingRefresh}
+              onClick={handleForceHardRefresh}
+              className={`flex w-full items-center justify-center gap-2 rounded-xl border py-2 text-[11px] font-bold disabled:opacity-60 active:scale-[0.99] ${
+                dark
+                  ? 'border-slate-700 bg-slate-800/70 text-slate-200 hover:bg-slate-800'
+                  : 'border-slate-300 bg-slate-50 text-slate-800 hover:bg-slate-100'
+              }`}
+            >
+              <RotateCcw className={`h-3.5 w-3.5 ${forcingRefresh ? 'animate-spin' : ''}`} />
+              {forcingRefresh ? 'Membersihkan Cache & Memuat Ulang...' : 'Paksa Refresh & Bersihkan Cache'}
+            </button>
+            <p className={`text-[10px] leading-snug ${dark ? 'text-slate-500' : 'text-slate-500'}`}>
+              Aman 100%: progres belajar, catatan, bookmark, PIN, &amp; jadwal Study Planner tetap tersimpan.
+            </p>
             {pwaUpdateMsg && (
-              <p className="text-[11px] font-semibold text-emerald-300">{pwaUpdateMsg}</p>
+              <div
+                role="status"
+                className={`rounded-xl border px-3 py-2 text-[11px] font-semibold leading-snug ${
+                  pwaUpdateStatus === 'error'
+                    ? dark
+                      ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
+                      : 'border-amber-300 bg-amber-50 text-amber-900'
+                    : pwaUpdateStatus === 'up_to_date' || pwaUpdateStatus === 'updated'
+                      ? dark
+                        ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
+                        : 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                      : dark
+                        ? 'border-cyan-500/40 bg-cyan-500/10 text-cyan-200'
+                        : 'border-cyan-300 bg-cyan-50 text-cyan-900'
+                }`}
+              >
+                {pwaUpdateMsg}
+              </div>
             )}
           </div>
         )}

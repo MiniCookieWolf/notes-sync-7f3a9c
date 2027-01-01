@@ -830,6 +830,71 @@ test('v2.6.1: Completing all videos switches entire remaining calendar to Endles
   assert.equal(nextDayPlan.allSpecialtiesScheduled, true);
 });
 
+const { compareVersions } = await import('../src/lib/updater.ts');
+const {
+  buildCacheBustedUrl,
+  checkAndApplyPwaUpdate,
+  checkRemotePwaVersion,
+} = await import('../src/lib/pwa.ts');
+
+test('v2.6.2: compareVersions and buildCacheBustedUrl handle semver and cache-busting safely', () => {
+  assert.equal(compareVersions('2.6.2', '2.6.1'), 1);
+  assert.equal(compareVersions('2.10.0', '2.6.9'), 1);
+  assert.equal(compareVersions('v2.6.2', '2.6.2'), 0);
+  assert.equal(compareVersions('2.6.0', '2.6.1'), -1);
+
+  const busted1 = buildCacheBustedUrl('https://example.github.io/app/?tab=home#top', '2.6.2', 1700000000000);
+  const parsed1 = new URL(busted1);
+  assert.equal(parsed1.searchParams.get('tab'), 'home');
+  assert.equal(parsed1.searchParams.get('_upd'), '2.6.2');
+  assert.equal(parsed1.searchParams.get('_t'), '1700000000000');
+  assert.equal(parsed1.hash, '#top');
+
+  const busted2 = buildCacheBustedUrl(busted1, '2.6.3', 1700000005000);
+  const parsed2 = new URL(busted2);
+  assert.equal(parsed2.searchParams.get('_upd'), '2.6.3');
+  assert.equal(parsed2.searchParams.get('_t'), '1700000005000');
+});
+
+test('v2.6.2: checkRemotePwaVersion & checkAndApplyPwaUpdate detect newer server version and report up_to_date cleanly', async () => {
+  const origFetch = globalThis.fetch;
+  try {
+    // Case 1: server already matches APP_VERSION
+    globalThis.fetch = async () =>
+      new Response(JSON.stringify({ version: APP_VERSION, mode: 'pwa' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+
+    const none = await checkRemotePwaVersion();
+    assert.equal(none, null);
+    const sameRes = await checkAndApplyPwaUpdate();
+    assert.equal(sameRes.status, 'up_to_date');
+    assert.ok(sameRes.message.includes(`v${APP_VERSION}`));
+
+    // Case 2: server has a newer version (9.9.9)
+    globalThis.fetch = async (url, init) => {
+      assert.ok(String(url).includes('version.json?_t='), 'Should cache-bust version.json request');
+      assert.equal(init?.cache, 'no-store', 'Should request cache: no-store');
+      return new Response(JSON.stringify({ version: '9.9.9', mode: 'pwa' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    };
+
+    const meta = await checkRemotePwaVersion();
+    assert.ok(meta && meta.version === '9.9.9');
+
+    const steps = [];
+    const updRes = await checkAndApplyPwaUpdate((s) => steps.push(s));
+    assert.equal(updRes.status, 'updated');
+    assert.equal(updRes.latestVersion, '9.9.9');
+    assert.ok(steps.some((s) => s.includes('v9.9.9')), 'Should emit live progress step for new version');
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
 
 
 

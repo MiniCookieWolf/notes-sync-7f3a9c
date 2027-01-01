@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
-import { ArrowUpCircle, Flame, Lock, Moon, Settings, Smartphone, Sun, WifiOff, X } from 'lucide-react';
+import { ArrowUpCircle, Flame, Lock, Moon, RefreshCw, Settings, Smartphone, Sun, WifiOff, X } from 'lucide-react';
 import { BottomNav, type TabId } from './components/BottomNav';
 import { ImageZoomModal } from './components/ImageZoomModal';
 import { QuizSession } from './components/QuizSession';
@@ -15,11 +15,14 @@ import { isQuestionQuizEligible, matchesCategoryFilter } from './lib/mindflow';
 import { migrateProgress } from './lib/migrate';
 import { ENTRANCE_QUESTIONS_PER_SPECIALTY } from './lib/motivation';
 import {
+  checkAndApplyPwaUpdate,
+  checkRemotePwaVersion,
   getPwaState,
   isNativeApp,
   subscribePwaState,
   triggerPwaInstall,
   type PwaState,
+  type RemoteVersionMeta,
 } from './lib/pwa';
 import {
   getDueIds,
@@ -83,6 +86,9 @@ export default function App() {
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [loadingQuiz, setLoadingQuiz] = useState(false);
   const [availableUpdate, setAvailableUpdate] = useState<UpdateCheckResult | null>(null);
+  const [availablePwaUpdate, setAvailablePwaUpdate] = useState<RemoteVersionMeta | null>(null);
+  const [applyingPwaUpdate, setApplyingPwaUpdate] = useState(false);
+  const [pwaBannerMsg, setPwaBannerMsg] = useState('');
   const [pwaState, setPwaState] = useState<PwaState>(() => getPwaState());
   const [installBannerDismissed, setInstallBannerDismissed] = useState(false);
   const [exitToast, setExitToast] = useState(false);
@@ -92,6 +98,7 @@ export default function App() {
   const idMapRef = useRef<IdMapData | null>(null);
   const modalBackHandlerRef = useRef<(() => boolean) | null>(null);
   const lastBackPressRef = useRef(0);
+  const lastPwaAutoCheckRef = useRef(0);
   const sessionRef = useRef(session);
   const showSettingsRef = useRef(showSettings);
   const tabHistoryRef = useRef(tabHistory);
@@ -359,6 +366,30 @@ export default function App() {
       }
     });
   }, [unlocked, isOnline, progress.settings.autoCheckUpdates]);
+
+  useEffect(() => {
+    if (isNativeApp() || !unlocked || !isOnline) return;
+    let cancelled = false;
+    const runCheck = () => {
+      const now = Date.now();
+      if (now - lastPwaAutoCheckRef.current < 10 * 60 * 1000) return;
+      lastPwaAutoCheckRef.current = now;
+      void checkRemotePwaVersion().then((meta) => {
+        if (!cancelled && meta) {
+          setAvailablePwaUpdate(meta);
+        }
+      });
+    };
+    runCheck();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') runCheck();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [unlocked, isOnline]);
 
   // O01 + B04: Debounce localStorage writes (400ms), flag quota errors, and flush on hide/unload
   useEffect(() => {
@@ -1529,8 +1560,14 @@ export default function App() {
         )}
 
         {showVersionToast && (
-          <div className="mb-4 flex items-center justify-between gap-2 rounded-2xl border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-2.5 text-xs">
-            <span className="font-bold text-emerald-300">
+          <div
+            className={`mb-4 flex items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5 text-xs ${
+              dark
+                ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                : 'border-emerald-300 bg-emerald-50 text-emerald-900'
+            }`}
+          >
+            <span className="font-bold">
               Update v{APP_VERSION} aktif — cek Riwayat Update!
             </span>
             <div className="flex items-center gap-1.5 shrink-0">
@@ -1551,8 +1588,63 @@ export default function App() {
                   localStorage.setItem(SEEN_VERSION_KEY, APP_VERSION);
                   setShowVersionToast(false);
                 }}
-                className="rounded-lg p-1 text-slate-400 hover:text-white"
+                className={`rounded-lg p-1 ${
+                  dark ? 'text-slate-300 hover:text-white' : 'text-slate-500 hover:text-slate-900'
+                }`}
                 aria-label="Tutup notifikasi update"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {!isNativeApp() && availablePwaUpdate && (
+          <div
+            className={`mb-4 flex items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5 text-xs ${
+              dark
+                ? 'border-cyan-500/40 bg-cyan-500/15 text-cyan-100'
+                : 'border-cyan-300 bg-cyan-50 text-cyan-950'
+            }`}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <ArrowUpCircle className={`h-4 w-4 shrink-0 ${dark ? 'text-cyan-400' : 'text-cyan-700'}`} />
+              <div className="min-w-0">
+                <p className="font-extrabold truncate">
+                  Update v{availablePwaUpdate.version} tersedia!
+                </p>
+                {pwaBannerMsg && (
+                  <p className={`text-[10px] truncate ${dark ? 'text-cyan-200/90' : 'text-cyan-800'}`}>
+                    {pwaBannerMsg}
+                  </p>
+                )}
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                disabled={applyingPwaUpdate}
+                onClick={async () => {
+                  setApplyingPwaUpdate(true);
+                  const res = await checkAndApplyPwaUpdate((step) => setPwaBannerMsg(step));
+                  setPwaBannerMsg(res.message);
+                  if (res.status !== 'updated') {
+                    setApplyingPwaUpdate(false);
+                  }
+                }}
+                className="inline-flex items-center gap-1 rounded-lg bg-cyan-600 px-2.5 py-1 font-extrabold text-white disabled:opacity-60 active:scale-[0.98]"
+              >
+                <RefreshCw className={`h-3 w-3 ${applyingPwaUpdate ? 'animate-spin' : ''}`} />
+                {applyingPwaUpdate ? 'Memuat...' : 'Terapkan'}
+              </button>
+              <button
+                type="button"
+                disabled={applyingPwaUpdate}
+                onClick={() => setAvailablePwaUpdate(null)}
+                className={`rounded-lg p-1 ${
+                  dark ? 'text-slate-300 hover:text-white' : 'text-slate-500 hover:text-slate-900'
+                }`}
+                aria-label="Tutup banner update web"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
