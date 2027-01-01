@@ -618,6 +618,9 @@ const {
   buildPlannerICSFile,
   buildPrioritizedVideoCurriculum,
   buildStudyPlan,
+  isSegmentWatched,
+  toggleFullVideoInProgress,
+  toggleVideoSegmentInProgress,
   UKDI_FEB27_PLAYLIST_KEY,
 } = await import('../src/lib/studyPlanner.ts');
 
@@ -746,6 +749,87 @@ test('v2.6.0: buildPlannerICSFile skips rest days, embeds video + question pace,
   assert.ok(ics.includes('2 mnt/soal'), 'ICS description should mention minutes per question');
   assert.ok(ics.includes('DTEND:20270101T235900'), 'Late start should clamp cleanly to 23:59');
 });
+
+test('v2.6.1: Adaptive planner automatically recalculates when user misses targets (behind schedule)', () => {
+  const prog = defaultProgress();
+  prog.planConfig = {
+    ...prog.planConfig,
+    examDate: '2027-03-02',
+    planAnchorDate: '2027-01-01',
+    studyHoursMode: 'auto',
+    minutesPerQuestion: 2,
+    videoSpeed: 1,
+  };
+  const day1Plan = buildStudyPlan(realManifest.specialties, prog, realVideosIndex.videos, '2027-01-01');
+  // User skips 8 days without completing any videos
+  const day9Plan = buildStudyPlan(realManifest.specialties, prog, realVideosIndex.videos, '2027-01-09');
+
+  assert.equal(day9Plan.adaptiveStatus, 'behind');
+  assert.ok(day9Plan.totalStudyDays < day1Plan.totalStudyDays);
+  assert.ok(
+    day9Plan.effectiveDailyStudyMinutes > day1Plan.effectiveDailyStudyMinutes,
+    'Auto daily study minutes should increase when falling behind'
+  );
+  assert.equal(day9Plan.allSpecialtiesScheduled, true);
+  assert.equal(day9Plan.scheduledSpecialtiesCount, 18);
+  const firstVidDay9 = day9Plan.days.find((d) => !d.isRestDay)?.videoSegments[0];
+  assert.ok(firstVidDay9 && firstVidDay9.startSec === 0, 'Unfinished first video stays at 0:00');
+});
+
+test('v2.6.1: Adaptive planner skips watched intervals on next day and resumes at exact timestamp', () => {
+  let prog = defaultProgress();
+  prog.planConfig = {
+    ...prog.planConfig,
+    examDate: '2027-03-02',
+    planAnchorDate: '2027-01-01',
+    studyHoursMode: 'auto',
+    minutesPerQuestion: 2,
+    videoSpeed: 1,
+  };
+  const day1Plan = buildStudyPlan(realManifest.specialties, prog, realVideosIndex.videos, '2027-01-01');
+  const firstSeg = day1Plan.days[0].videoSegments[0];
+  assert.ok(firstSeg && firstSeg.startSec === 0 && firstSeg.endSec > 3600);
+
+  // User finishes Day 1's first video segment on 2027-01-01
+  prog = toggleVideoSegmentInProgress(prog, firstSeg, '2027-01-01');
+  assert.equal(isSegmentWatched(firstSeg, prog), true);
+
+  // Same day: stays visible & checked on Today's card so UI doesn't jump away
+  const sameDayPlan = buildStudyPlan(realManifest.specialties, prog, realVideosIndex.videos, '2027-01-01');
+  assert.equal(sameDayPlan.days[0].videoSegments[0].startSec, 0);
+  assert.ok(sameDayPlan.watchedVideoRawMinutes >= firstSeg.rawMinutes - 1);
+
+  // Next morning (2027-01-02): automatically skips [0..firstSeg.endSec] and resumes at exact endSec!
+  const day2Plan = buildStudyPlan(realManifest.specialties, prog, realVideosIndex.videos, '2027-01-02');
+  const nextFirstSeg = day2Plan.days[0].videoSegments[0];
+  assert.equal(nextFirstSeg.videoId, firstSeg.videoId);
+  assert.equal(nextFirstSeg.startSec, firstSeg.endSec);
+  assert.ok(day2Plan.remainingVideoRawMinutes < day1Plan.totalVideoRawMinutes);
+});
+
+test('v2.6.1: Completing all videos switches entire remaining calendar to Endless Drill while keeping 18/18 covered', () => {
+  let prog = defaultProgress();
+  prog.planConfig = {
+    ...prog.planConfig,
+    examDate: '2027-03-02',
+    planAnchorDate: '2027-01-01',
+    studyHoursMode: 'auto',
+    minutesPerQuestion: 2,
+    videoSpeed: 1,
+  };
+  const curriculum = buildPrioritizedVideoCurriculum(realManifest.specialties, realVideosIndex.videos);
+  for (const c of curriculum) {
+    prog = toggleFullVideoInProgress(prog, c.video.videoId, c.video.durationSec, '2027-01-01');
+  }
+  const nextDayPlan = buildStudyPlan(realManifest.specialties, prog, realVideosIndex.videos, '2027-01-02');
+  assert.equal(nextDayPlan.adaptiveStatus, 'completed');
+  assert.equal(nextDayPlan.allMaterialsCoveredByProgress, true);
+  assert.equal(nextDayPlan.coverageDaysCount, 0);
+  assert.equal(nextDayPlan.drillDaysCount, nextDayPlan.totalStudyDays);
+  assert.equal(nextDayPlan.scheduledSpecialtiesCount, 18);
+  assert.equal(nextDayPlan.allSpecialtiesScheduled, true);
+});
+
 
 
 

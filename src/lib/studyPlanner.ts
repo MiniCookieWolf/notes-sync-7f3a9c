@@ -1,6 +1,7 @@
 import { computeSpecialtyStats } from './srs';
 import { addDaysISO, daysBetweenISO, todayISO } from './storage';
 import type {
+  PlannerAdaptiveStatus,
   PlannerQuizStyle,
   PlannerTimelineBlock,
   PlannerVideoSegment,
@@ -11,6 +12,7 @@ import type {
   StudyPlanResult,
   UserProgress,
   VideoItem,
+  VideoWatchInterval,
 } from './types';
 
 export const UKDI_FEB27_PLAYLIST_KEY = 'UKDI_CORNER_FEB27';
@@ -110,6 +112,188 @@ export function buildYouTubeTimestampUrl(videoId: string, baseUrl: string, start
   return `${root}${sep}t=${sec}s`;
 }
 
+// ---------------------------------------------------------------------------
+// Adaptive Interval Helpers (Video Watch Progress)
+// ---------------------------------------------------------------------------
+
+/** Merge overlapping or near-adjacent [startSec, endSec] spans (tolerance 60s). */
+export function mergeWatchSpans(
+  spans: Array<{ startSec: number; endSec: number }>,
+  totalSec: number
+): Array<{ startSec: number; endSec: number }> {
+  const cleaned = spans
+    .map((s) => ({
+      startSec: clamp(Math.floor(s.startSec), 0, totalSec),
+      endSec: clamp(Math.ceil(s.endSec), 0, totalSec),
+    }))
+    .filter((s) => s.endSec > s.startSec)
+    .sort((a, b) => a.startSec - b.startSec);
+
+  const merged: Array<{ startSec: number; endSec: number }> = [];
+  for (const cur of cleaned) {
+    const prev = merged[merged.length - 1];
+    if (prev && cur.startSec <= prev.endSec + 60) {
+      prev.endSec = Math.max(prev.endSec, cur.endSec);
+    } else {
+      merged.push({ ...cur });
+    }
+  }
+  return merged;
+}
+
+/** Return total watched seconds for a video (optionally filtering to intervals completed before a cutoff date). */
+export function getWatchedSecondsForVideo(
+  intervals: VideoWatchInterval[] | undefined,
+  totalSec: number,
+  cutoff?: { beforeDate: string; includeCutoffDate: boolean }
+): number {
+  if (!intervals || intervals.length === 0) return 0;
+  const filtered = cutoff
+    ? intervals.filter((iv) =>
+        cutoff.includeCutoffDate
+          ? iv.completedAt <= cutoff.beforeDate
+          : iv.completedAt < cutoff.beforeDate
+      )
+    : intervals;
+  const merged = mergeWatchSpans(filtered, totalSec);
+  return merged.reduce((acc, s) => acc + (s.endSec - s.startSec), 0);
+}
+
+/** Compute remaining unwatched [startSec, endSec] spans for a video, dropping tiny <2-min slivers. */
+export function getUnwatchedSpansForVideo(
+  intervals: VideoWatchInterval[] | undefined,
+  totalSec: number,
+  cutoff: { beforeDate: string; includeCutoffDate: boolean }
+): Array<{ startSec: number; endSec: number }> {
+  if (!intervals || intervals.length === 0) {
+    return [{ startSec: 0, endSec: totalSec }];
+  }
+  const relevant = intervals.filter((iv) =>
+    cutoff.includeCutoffDate
+      ? iv.completedAt <= cutoff.beforeDate
+      : iv.completedAt < cutoff.beforeDate
+  );
+  if (relevant.length === 0) {
+    return [{ startSec: 0, endSec: totalSec }];
+  }
+  const merged = mergeWatchSpans(relevant, totalSec);
+  const remaining: Array<{ startSec: number; endSec: number }> = [];
+  let cursor = 0;
+  for (const w of merged) {
+    if (w.startSec - cursor >= 120) {
+      remaining.push({ startSec: cursor, endSec: w.startSec });
+    }
+    cursor = Math.max(cursor, w.endSec);
+  }
+  if (totalSec - cursor >= 120) {
+    remaining.push({ startSec: cursor, endSec: totalSec });
+  }
+  return remaining;
+}
+
+/** Check whether a scheduled video segment has been marked watched in UserProgress. */
+export function isSegmentWatched(
+  seg: Pick<PlannerVideoSegment, 'segmentKey' | 'videoId' | 'startSec' | 'endSec'>,
+  progress: Pick<UserProgress, 'completedVideoSegments' | 'videoWatchRecords'>
+): boolean {
+  if (progress.completedVideoSegments?.[seg.segmentKey]) return true;
+  const intervals = progress.videoWatchRecords?.[seg.videoId];
+  if (!intervals || intervals.length === 0) return false;
+  const segLen = Math.max(1, seg.endSec - seg.startSec);
+  const merged = mergeWatchSpans(intervals, Math.max(seg.endSec, 1));
+  let covered = 0;
+  for (const iv of merged) {
+    const lo = Math.max(seg.startSec, iv.startSec);
+    const hi = Math.min(seg.endSec, iv.endSec);
+    if (hi > lo) covered += hi - lo;
+  }
+  return covered / segLen >= 0.85;
+}
+
+/** Pure immutable toggle of a video segment's watch interval inside UserProgress. */
+export function toggleVideoSegmentInProgress(
+  prev: UserProgress,
+  seg: Pick<PlannerVideoSegment, 'segmentKey' | 'videoId' | 'startSec' | 'endSec'>,
+  today = todayISO()
+): UserProgress {
+  const watched = isSegmentWatched(seg, prev);
+  const nextSegMap = { ...(prev.completedVideoSegments || {}) };
+  const nextRecs = { ...(prev.videoWatchRecords || {}) };
+  const curList = [...(nextRecs[seg.videoId] || [])];
+
+  if (watched) {
+    delete nextSegMap[seg.segmentKey];
+    // Subtract [seg.startSec, seg.endSec] from existing intervals
+    const trimmed: VideoWatchInterval[] = [];
+    for (const iv of curList) {
+      if (iv.endSec <= seg.startSec || iv.startSec >= seg.endSec) {
+        trimmed.push(iv);
+      } else {
+        if (iv.startSec < seg.startSec - 30) {
+          trimmed.push({ ...iv, endSec: seg.startSec });
+        }
+        if (iv.endSec > seg.endSec + 30) {
+          trimmed.push({ ...iv, startSec: seg.endSec });
+        }
+      }
+    }
+    if (trimmed.length > 0) nextRecs[seg.videoId] = trimmed;
+    else delete nextRecs[seg.videoId];
+  } else {
+    nextSegMap[seg.segmentKey] = today;
+    curList.push({
+      startSec: seg.startSec,
+      endSec: seg.endSec,
+      completedAt: today,
+    });
+    nextRecs[seg.videoId] = curList;
+  }
+
+  return {
+    ...prev,
+    completedVideoSegments: nextSegMap,
+    videoWatchRecords: nextRecs,
+  };
+}
+
+/** Pure immutable toggle of an entire video (e.g., from the 18 Stase coverage tab). */
+export function toggleFullVideoInProgress(
+  prev: UserProgress,
+  videoId: string,
+  durationSec: number,
+  today = todayISO()
+): UserProgress {
+  const totalSec = Math.max(600, Math.round(durationSec || 3600));
+  const curWatched = getWatchedSecondsForVideo(prev.videoWatchRecords?.[videoId], totalSec);
+  const isFullDone = curWatched >= totalSec - 120;
+  const nextSegMap = { ...(prev.completedVideoSegments || {}) };
+  const nextRecs = { ...(prev.videoWatchRecords || {}) };
+
+  // Clear stale segment keys for this videoId
+  for (const k of Object.keys(nextSegMap)) {
+    if (k.startsWith(`${videoId}#`)) {
+      delete nextSegMap[k];
+    }
+  }
+
+  if (isFullDone) {
+    delete nextRecs[videoId];
+  } else {
+    nextRecs[videoId] = [{ startSec: 0, endSec: totalSec, completedAt: today }];
+    nextSegMap[`${videoId}#1`] = today;
+  }
+
+  return {
+    ...prev,
+    completedVideoSegments: nextSegMap,
+    videoWatchRecords: nextRecs,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Curriculum & Chunk Packing
+// ---------------------------------------------------------------------------
+
 interface CurriculumVideoEntry {
   video: VideoItem;
   effectiveSpecialties: string[];
@@ -141,7 +325,6 @@ export function buildPrioritizedVideoCurriculum(
   const corePrimary = primaryPool.filter((v) => !v.specialties.includes('all'));
   const intensifVideos = feb27All.filter((v) => v.specialties.includes('all'));
 
-  // Group primary specialty videos consecutively by their primary specialty (preserving first-seen order)
   const specOrder: string[] = [];
   const grouped = new Map<string, CurriculumVideoEntry[]>();
 
@@ -179,7 +362,6 @@ export function buildPrioritizedVideoCurriculum(
     ordered.push(...entries);
     dedicatedSpecSet.add(sp);
 
-    // Insert dedicated Muskuloskeletal supplement right after Bedah so Ortopedi + Reumatologi flow naturally
     if (sp === 'bedah' && validSpecIds.has('muskuloskeletal') && !dedicatedSpecSet.has('muskuloskeletal')) {
       const muskSupp = pickFallbackVideoForSpecialty('muskuloskeletal', videos, prioritizeFeb27);
       if (muskSupp) {
@@ -195,7 +377,6 @@ export function buildPrioritizedVideoCurriculum(
     }
   }
 
-  // Ensure every single remaining specialty (18/18) has a dedicated video if available in catalog
   for (const s of specialties) {
     if (dedicatedSpecSet.has(s.id)) continue;
     const fallback = pickFallbackVideoForSpecialty(s.id, videos, prioritizeFeb27);
@@ -259,23 +440,23 @@ function snapCutSecToChapter(
   video: VideoItem,
   cursorSec: number,
   idealEndSec: number,
-  totalSec: number
+  spanEndSec: number
 ): number {
   const minPieceSec = 15 * 60;
   const minLeftoverSec = 15 * 60;
   const lowBound = cursorSec + minPieceSec;
-  const highBound = totalSec - minLeftoverSec;
+  const highBound = spanEndSec - minLeftoverSec;
   if (lowBound >= highBound) {
-    return totalSec;
+    return spanEndSec;
   }
   const clampedIdeal = clamp(idealEndSec, lowBound, highBound);
 
   const chapters = video.chapters || [];
-  let bestSec = Math.round(clampedIdeal / 300) * 300; // default 5-min clean snap
+  let bestSec = Math.round(clampedIdeal / 300) * 300;
   bestSec = clamp(bestSec, lowBound, highBound);
 
   if (chapters.length > 0) {
-    let bestDist = 10 * 60 + 1; // +-10 min search window
+    let bestDist = 10 * 60 + 1;
     for (const ch of chapters) {
       if (ch.t < lowBound || ch.t > highBound) continue;
       const dist = Math.abs(ch.t - clampedIdeal);
@@ -288,31 +469,25 @@ function snapCutSecToChapter(
   return bestSec;
 }
 
-/** Pack all curriculum videos smoothly across `coverageDayCount` study days without dropping any video. */
-function packVideosAcrossCoverageDays(
-  curriculum: CurriculumVideoEntry[],
+interface UnwatchedQueueSpan {
+  entry: CurriculumVideoEntry;
+  cursorSec: number;
+  endSec: number;
+}
+
+/** Pack remaining unwatched video spans smoothly across `coverageDayCount` study days without dropping any video. */
+function packUnwatchedSpansAcrossDays(
+  spans: UnwatchedQueueSpan[],
   coverageDayCount: number,
   videoSpeed: number
 ): PlannerVideoSegment[][] {
-  const buckets: PlannerVideoSegment[][] = Array.from({ length: Math.max(1, coverageDayCount) }, () => []);
-  if (curriculum.length === 0 || coverageDayCount <= 0) return buckets;
+  const buckets: PlannerVideoSegment[][] = Array.from({ length: Math.max(0, coverageDayCount) }, () => []);
+  if (spans.length === 0 || coverageDayCount <= 0) return buckets;
 
-  interface CursorItem {
-    entry: CurriculumVideoEntry;
-    cursorSec: number;
-    totalSec: number;
-  }
-
-  const queue: CursorItem[] = curriculum.map((entry) => ({
-    entry,
-    cursorSec: 0,
-    totalSec: Math.max(600, entry.video.durationSec || 3600),
-  }));
-
+  const queue: UnwatchedQueueSpan[] = spans.map((s) => ({ ...s }));
   const remainingEffMinutes = () =>
-    queue.reduce((acc, item) => acc + Math.max(0, item.totalSec - item.cursorSec) / 60 / videoSpeed, 0);
+    queue.reduce((acc, item) => acc + Math.max(0, item.endSec - item.cursorSec) / 60 / videoSpeed, 0);
 
-  // Track raw pieces per video so we can stamp accurate partIndex/totalParts afterwards
   const segmentsByVideoId = new Map<string, PlannerVideoSegment[]>();
 
   let qIdx = 0;
@@ -324,15 +499,14 @@ function packVideosAcrossCoverageDays(
 
     while (qIdx < queue.length) {
       const cur = queue[qIdx];
-      const remSec = cur.totalSec - cur.cursorSec;
+      const remSec = cur.endSec - cur.cursorSec;
       const remEffMin = remSec / 60 / videoSpeed;
 
       if (daysLeft === 1) {
-        // Final coverage day absorbs any remaining segments so 100% coverage is guaranteed
-        const seg = createSegment(cur.entry, cur.cursorSec, cur.totalSec, videoSpeed);
+        const seg = createSegment(cur.entry, cur.cursorSec, cur.endSec, videoSpeed);
         buckets[dayIdx].push(seg);
         pushSegMap(segmentsByVideoId, cur.entry.video.videoId, seg);
-        cur.cursorSec = cur.totalSec;
+        cur.cursorSec = cur.endSec;
         qIdx += 1;
         continue;
       }
@@ -342,26 +516,24 @@ function packVideosAcrossCoverageDays(
         break;
       }
 
-      // Take whole remaining video if it fits within 18% grace or leftover would be a tiny orphan (< 20 min)
       const leftoverAfterFit = remEffMin - spaceLeft;
       if (remEffMin <= spaceLeft * 1.18 || leftoverAfterFit < 20) {
-        const seg = createSegment(cur.entry, cur.cursorSec, cur.totalSec, videoSpeed);
+        const seg = createSegment(cur.entry, cur.cursorSec, cur.endSec, videoSpeed);
         buckets[dayIdx].push(seg);
         pushSegMap(segmentsByVideoId, cur.entry.video.videoId, seg);
         usedMin += seg.effectiveMinutes;
-        cur.cursorSec = cur.totalSec;
+        cur.cursorSec = cur.endSec;
         qIdx += 1;
         if (usedMin >= dayTargetMin * 0.92) break;
       } else {
-        // Split video cleanly at chapter boundary or 5-min mark
         const idealEndSec = cur.cursorSec + Math.round(spaceLeft * videoSpeed * 60);
-        const cutSec = snapCutSecToChapter(cur.entry.video, cur.cursorSec, idealEndSec, cur.totalSec);
+        const cutSec = snapCutSecToChapter(cur.entry.video, cur.cursorSec, idealEndSec, cur.endSec);
         const seg = createSegment(cur.entry, cur.cursorSec, cutSec, videoSpeed);
         buckets[dayIdx].push(seg);
         pushSegMap(segmentsByVideoId, cur.entry.video.videoId, seg);
         usedMin += seg.effectiveMinutes;
         cur.cursorSec = cutSec;
-        if (cur.cursorSec >= cur.totalSec - 60) {
+        if (cur.cursorSec >= cur.endSec - 60) {
           qIdx += 1;
         }
         break;
@@ -369,13 +541,12 @@ function packVideosAcrossCoverageDays(
     }
   }
 
-  // Stamp exact partIndex (1..totalParts) and segmentKey
   for (const list of segmentsByVideoId.values()) {
     const totalParts = list.length;
     list.forEach((seg, i) => {
       seg.partIndex = i + 1;
       seg.totalParts = totalParts;
-      seg.segmentKey = `${seg.videoId}#${i + 1}`;
+      seg.segmentKey = `${seg.videoId}#${Math.floor(seg.startSec)}-${Math.floor(seg.endSec)}`;
     });
   }
 
@@ -398,7 +569,7 @@ function createSegment(
   const rawMinutes = Math.max(1, Math.round(rawSec / 60));
   const effectiveMinutes = Math.max(1, Math.round(rawSec / 60 / videoSpeed));
   return {
-    segmentKey: `${entry.video.videoId}#1`,
+    segmentKey: `${entry.video.videoId}#${Math.floor(startSec)}-${Math.floor(endSec)}`,
     videoId: entry.video.videoId,
     title: cleanVideoTitle(entry.video.title),
     playlistKey: entry.video.playlistKey,
@@ -452,7 +623,6 @@ function buildDailyTimeline(opts: {
 
   const workUnits: RawWorkUnit[] = [];
 
-  // Break long video segments into study-focus blocks <= interval so auto-breaks appear naturally
   for (const seg of opts.videoSegments) {
     const partLabel = seg.totalParts > 1 ? ` (Bag. ${seg.partIndex}/${seg.totalParts})` : '';
     const badge = seg.isUkdiFeb27 ? 'UKDI Feb 27' : seg.isSupplement ? 'Pelengkap Mediko' : seg.playlistTitle;
@@ -483,7 +653,6 @@ function buildDailyTimeline(opts: {
     }
   }
 
-  // Add practice question block(s)
   if (opts.targetQuestions > 0 && opts.quizMinutes > 0) {
     const specNames =
       opts.specialties.length >= 6
@@ -552,7 +721,6 @@ function buildDailyTimeline(opts: {
       specialties: u.specialties,
     });
 
-    // Insert Auto Break between consecutive study blocks (never after the last block)
     if (opts.autoBreakEnabled && i < workUnits.length - 1) {
       const isLong = studyBlockCount % 3 === 0;
       const bDur = isLong ? longBreak : shortBreak;
@@ -579,11 +747,14 @@ function buildDailyTimeline(opts: {
 }
 
 /**
- * Core Study Planner Algorithm (v2.6.0):
- * - Takes target exam date + Auto/Manual daily hours + minutesPerQuestion (default 2) + Auto Break settings
- * - Prioritizes UKDI CORNER FEBRUARI SORE 2027 videos (with exact durations & chapter-aware chunking)
- * - Supplements Muskuloskeletal so ALL 18/18 UKMPPD specialties are guaranteed covered before exam day
- * - Reserves post-coverage phase for continuous maximum-volume question drilling ("Latihan Tanpa Batas")
+ * Adaptive Smart Study Planner Engine (v2.6.1):
+ * - Automatically recalculates every day from `today` using ONLY unwatched video intervals:
+ *   * Missed target / fell behind -> unfinished videos automatically stay in queue & redistribute
+ *     across fewer remaining study days (raising Auto daily hours or extending coverage date in Manual)
+ *     while STILL guaranteeing 18/18 stase before exam day.
+ *   * Completed segments prior to today (or today after explicit Roll-Forward) -> automatically
+ *     subtracted down to exact seconds so watched parts never repeat, lightening Auto hours or
+ *     unlocking the post-coverage Endless Drill phase earlier!
  */
 export function buildStudyPlan(
   specialties: SpecialtyMeta[],
@@ -608,6 +779,7 @@ export function buildStudyPlan(
   const videoSpeed = clamp(Number(cfg.videoSpeed) || 1, 1, 2);
   const prioritizeUkdiFeb27 = cfg.prioritizeUkdiFeb27 !== false;
   const includeFaseIntensifVideos = cfg.includeFaseIntensifVideos !== false;
+  const includeTodayInSkip = cfg.recalculateSkipTodayCompleted === startDate;
 
   const specMap: Record<string, SpecialtyMeta> = Object.fromEntries(
     specialties.map((s) => [s.id, s])
@@ -623,7 +795,6 @@ export function buildStudyPlan(
   const baseActiveSet = new Set(
     cfg.activeDays && cfg.activeDays.length > 0 ? cfg.activeDays : [1, 2, 3, 4, 5, 6]
   );
-  // If autoRestDayEnabled and user left all 7 days checked (and we have > 5 days), honor restDayOfWeek
   const effectiveActiveSet = new Set(baseActiveSet);
   if (autoRestDayEnabled && effectiveActiveSet.size === 7 && totalCalendarDays > 5) {
     effectiveActiveSet.delete(restDayOfWeek);
@@ -636,7 +807,6 @@ export function buildStudyPlan(
     const isRest = !effectiveActiveSet.has(dow);
     calendarSlots.push({ date: dISO, isRestDay: isRest, dayNumber: i + 1 });
   }
-  // Guarantee at least 1 study day
   if (calendarSlots.every((c) => c.isRestDay) && calendarSlots.length > 0) {
     calendarSlots[0].isRestDay = false;
   }
@@ -647,21 +817,56 @@ export function buildStudyPlan(
   const totalStudyDays = studyDayIndices.length;
   const totalRestDays = totalCalendarDays - totalStudyDays;
 
-  // 2. Build prioritized 18-specialty video curriculum
+  // 2. Build prioritized 18-specialty video curriculum & subtract already-watched intervals
   const curriculum = buildPrioritizedVideoCurriculum(specialties, videos, {
     prioritizeUkdiFeb27,
     includeFaseIntensifVideos,
   });
-  const totalVideoRawMinutes = curriculum.reduce(
-    (acc, c) => acc + Math.max(10, Math.round((c.video.durationSec || 3600) / 60)),
-    0
-  );
-  const totalVideoEffectiveMinutes = curriculum.reduce(
-    (acc, c) => acc + Math.max(1, Math.round((c.video.durationSec || 3600) / 60 / videoSpeed)),
-    0
-  );
 
-  // 3. Determine target coverage days vs Phase 2 Endless Drill days + daily study budget
+  const watchRecords = progress.videoWatchRecords || {};
+  const cutoff = { beforeDate: startDate, includeCutoffDate: includeTodayInSkip };
+
+  let totalVideoRawSec = 0;
+  let watchedVideoRawSecAll = 0;
+  let completedVideoCount = 0;
+  let remainingVideoRawSecForPacking = 0;
+  const unwatchedQueue: UnwatchedQueueSpan[] = [];
+  const watchedSecByVideo = new Map<string, number>();
+
+  for (const entry of curriculum) {
+    const totalSec = Math.max(600, entry.video.durationSec || 3600);
+    totalVideoRawSec += totalSec;
+
+    // Total watched across all dates (including today) for progress indicators
+    const watchedAll = getWatchedSecondsForVideo(watchRecords[entry.video.videoId], totalSec);
+    watchedSecByVideo.set(entry.video.videoId, watchedAll);
+    watchedVideoRawSecAll += watchedAll;
+    if (watchedAll >= totalSec - 120) {
+      completedVideoCount += 1;
+    }
+
+    // Remaining spans to schedule (excludes anything finished BEFORE today, or today if rolled forward)
+    const spans = getUnwatchedSpansForVideo(watchRecords[entry.video.videoId], totalSec, cutoff);
+    for (const sp of spans) {
+      unwatchedQueue.push({
+        entry,
+        cursorSec: sp.startSec,
+        endSec: sp.endSec,
+      });
+      remainingVideoRawSecForPacking += sp.endSec - sp.startSec;
+    }
+  }
+
+  const totalVideoRawMinutes = Math.round(totalVideoRawSec / 60);
+  const totalVideoEffectiveMinutes = Math.round(totalVideoRawSec / 60 / videoSpeed);
+  const watchedVideoRawMinutes = Math.round(watchedVideoRawSecAll / 60);
+  const remainingVideoRawMinutes = Math.max(0, Math.round((totalVideoRawSec - watchedVideoRawSecAll) / 60));
+  const remainingVideoEffectiveMinutes = Math.max(0, Math.round(remainingVideoRawMinutes / videoSpeed));
+  const packingVideoEffectiveMinutes = Math.max(0, Math.round(remainingVideoRawSecForPacking / 60 / videoSpeed));
+  const remainingVideoCount = Math.max(0, curriculum.length - completedVideoCount);
+  const allVideosActuallyDone = curriculum.length > 0 && remainingVideoRawMinutes === 0;
+
+  // 3. Determine coverage days vs Phase 2 Endless Drill days + adaptive daily study budget
   const desiredDrillDays =
     totalStudyDays >= 30
       ? Math.max(7, Math.round(totalStudyDays * 0.25))
@@ -671,85 +876,93 @@ export function buildStudyPlan(
       ? Math.max(1, Math.floor(totalStudyDays * 0.2))
       : 0;
 
-  let targetCoverageDays = Math.max(1, totalStudyDays - desiredDrillDays);
-
-  // Compute what Auto recommends for comfortable 100% coverage (72% video / 28% practice split)
-  const rawAutoVideoPerDay = totalVideoEffectiveMinutes / Math.max(1, targetCoverageDays);
-  let autoRecommendedStudyMinutes = Math.max(
-    90,
-    roundUpTo(rawAutoVideoPerDay / 0.72, 15)
-  );
-
-  // If exam is very close (auto > 7 hours/day), expand coverage days up to S-1 (keeping >= 1 drill day if possible)
-  if (autoRecommendedStudyMinutes > 420 && totalStudyDays >= 2) {
-    const expandedCov = Math.max(targetCoverageDays, totalStudyDays - Math.min(2, totalStudyDays - 1));
-    targetCoverageDays = expandedCov;
-    const altVidPerDay = totalVideoEffectiveMinutes / targetCoverageDays;
-    autoRecommendedStudyMinutes = Math.max(90, roundUpTo(altVidPerDay / 0.78, 15));
-  }
-
-  let effectiveDailyStudyMinutes = autoRecommendedStudyMinutes;
-  let coverageDaysCount = targetCoverageDays;
+  let coverageDaysCount = 0;
+  let effectiveDailyStudyMinutes = 120;
+  let autoRecommendedStudyMinutes = 120;
   let workloadLevel: StudyPlanResult['workloadLevel'] = 'ideal';
   let workloadNote: string | undefined;
 
-  if (studyHoursMode === 'manual') {
-    const manualMin = clamp(Number(cfg.dailyMinutes) || 180, 30, 720);
-    effectiveDailyStudyMinutes = manualMin;
+  if (unwatchedQueue.length === 0 && curriculum.length > 0) {
+    // ALL videos already completed -> every remaining study day is pure Endless Drill!
+    coverageDaysCount = 0;
+    autoRecommendedStudyMinutes = Math.max(
+      90,
+      studyHoursMode === 'manual' ? clamp(Number(cfg.dailyMinutes) || 180, 30, 720) : 180
+    );
+    effectiveDailyStudyMinutes = autoRecommendedStudyMinutes;
+    workloadLevel = effectiveDailyStudyMinutes <= 150 ? 'santai' : 'ideal';
+  } else {
+    let targetCoverageDays = Math.max(1, totalStudyDays - desiredDrillDays);
+    const rawAutoVideoPerDay = packingVideoEffectiveMinutes / Math.max(1, targetCoverageDays);
+    autoRecommendedStudyMinutes = Math.max(
+      90,
+      roundUpTo(rawAutoVideoPerDay / 0.72, 15)
+    );
 
-    // How many days does manualMin need (allocating ~75% to video so every day still has questions)?
-    const manualVidBudgetPerDay = Math.max(20, Math.round(manualMin * 0.75));
-    const neededCovDays =
-      totalVideoEffectiveMinutes > 0
-        ? Math.max(1, Math.ceil(totalVideoEffectiveMinutes / manualVidBudgetPerDay))
-        : Math.min(totalStudyDays, Math.max(1, Math.ceil(specialties.length / 2)));
+    // If remaining workload is very dense (e.g. missed days or near exam), expand coverage up to S-1 before pushing >7h/day
+    if (autoRecommendedStudyMinutes > 420 && totalStudyDays >= 2) {
+      targetCoverageDays = Math.max(targetCoverageDays, totalStudyDays - Math.min(2, totalStudyDays - 1));
+      const altVidPerDay = packingVideoEffectiveMinutes / targetCoverageDays;
+      autoRecommendedStudyMinutes = Math.max(90, roundUpTo(altVidPerDay / 0.78, 15));
+    }
 
-    if (neededCovDays <= totalStudyDays - desiredDrillDays) {
-      coverageDaysCount = neededCovDays;
-    } else if (neededCovDays <= totalStudyDays - 1 && totalStudyDays >= 2) {
-      coverageDaysCount = neededCovDays;
-    } else {
-      // Manual hours are tight — STILL guarantee 100% coverage before exam by using up to S-1 days
-      coverageDaysCount = totalStudyDays >= 2 ? totalStudyDays - 1 : totalStudyDays;
-      const minNeededPerDay = roundUpTo(
-        (totalVideoEffectiveMinutes / Math.max(1, coverageDaysCount)) / 0.78,
-        15
-      );
-      const shortfallMin = Math.max(0, minNeededPerDay - manualMin);
-      if (shortfallMin > 15) {
-        workloadLevel = minNeededPerDay > 420 ? 'ekstrem' : 'padat';
-        workloadNote = `Target manual ${formatDurationId(manualMin)}/hari kurang ~${formatDurationId(shortfallMin)}/hari agar semua ${curriculum.length} video (${videoSpeed}×) tuntas nyaman sebelum ujian. Algoritma tetap memasukkan 18/18 stase — disarankan aktifkan Mode Auto atau kecepatan video 1,5×.`;
+    effectiveDailyStudyMinutes = autoRecommendedStudyMinutes;
+    coverageDaysCount = targetCoverageDays;
+
+    if (studyHoursMode === 'manual') {
+      const manualMin = clamp(Number(cfg.dailyMinutes) || 180, 30, 720);
+      effectiveDailyStudyMinutes = manualMin;
+      const manualVidBudgetPerDay = Math.max(20, Math.round(manualMin * 0.75));
+      const neededCovDays =
+        packingVideoEffectiveMinutes > 0
+          ? Math.max(1, Math.ceil(packingVideoEffectiveMinutes / manualVidBudgetPerDay))
+          : Math.min(totalStudyDays, Math.max(1, Math.ceil(specialties.length / 2)));
+
+      if (neededCovDays <= totalStudyDays - desiredDrillDays) {
+        coverageDaysCount = neededCovDays;
+      } else if (neededCovDays <= totalStudyDays - 1 && totalStudyDays >= 2) {
+        coverageDaysCount = neededCovDays;
+      } else {
+        coverageDaysCount = totalStudyDays >= 2 ? totalStudyDays - 1 : totalStudyDays;
+        const minNeededPerDay = roundUpTo(
+          (packingVideoEffectiveMinutes / Math.max(1, coverageDaysCount)) / 0.78,
+          15
+        );
+        const shortfallMin = Math.max(0, minNeededPerDay - manualMin);
+        if (shortfallMin > 15) {
+          workloadLevel = minNeededPerDay > 420 ? 'ekstrem' : 'padat';
+          workloadNote = `Target manual ${formatDurationId(manualMin)}/hari kurang ~${formatDurationId(shortfallMin)}/hari untuk menuntaskan sisa ${remainingVideoCount} video (${videoSpeed}×) sebelum ujian. Algoritma tetap memasukkan semua sisa stase — disarankan aktifkan Mode Auto atau kecepatan video 1,5×.`;
+        }
       }
     }
-  }
 
-  // Evaluate overall workload honesty
-  if (!workloadNote) {
-    if (effectiveDailyStudyMinutes <= 150) {
-      workloadLevel = 'santai';
-    } else if (effectiveDailyStudyMinutes <= 300) {
-      workloadLevel = 'ideal';
-    } else if (effectiveDailyStudyMinutes <= 450) {
-      workloadLevel = 'padat';
-      workloadNote = `Jadwal intensif (${formatDurationId(effectiveDailyStudyMinutes)}/hari belajar aktif di kecepatan ${videoSpeed}×). Kamu bisa set kecepatan video 1,25×–1,5× untuk meringankan durasi nonton.`;
-    } else {
-      workloadLevel = 'ekstrem';
-      workloadNote = `Waktu menuju ujian sangat mepet (H-${daysUntilExam}). Seluruh 18/18 stase tetap dipetakan — sangat disarankan kecepatan video 1,5×–2× atau prioritaskan subtopik terlemah.`;
+    if (!workloadNote) {
+      if (effectiveDailyStudyMinutes <= 150) {
+        workloadLevel = 'santai';
+      } else if (effectiveDailyStudyMinutes <= 300) {
+        workloadLevel = 'ideal';
+      } else if (effectiveDailyStudyMinutes <= 450) {
+        workloadLevel = 'padat';
+        workloadNote = `Jadwal intensif (${formatDurationId(effectiveDailyStudyMinutes)}/hari belajar aktif di ${videoSpeed}×). Kamu bisa naikkan kecepatan video ke 1,25×–1,5× untuk meringankan durasi nonton.`;
+      } else {
+        workloadLevel = 'ekstrem';
+        workloadNote = `Waktu menuju ujian sangat mepet (H-${daysUntilExam}). Seluruh sisa materi 18/18 stase tetap dipetakan — sangat disarankan kecepatan video 1,5×–2× atau prioritaskan subtopik terlemah.`;
+      }
     }
   }
 
   const drillDaysCount = Math.max(0, totalStudyDays - coverageDaysCount);
 
-  // 4. Pack all curriculum videos cleanly across `coverageDaysCount` study days
-  const packedVideoBuckets = packVideosAcrossCoverageDays(
-    curriculum,
+  // 4. Pack remaining unwatched video spans across `coverageDaysCount` study days
+  const packedVideoBuckets = packUnwatchedSpansAcrossDays(
+    unwatchedQueue,
     coverageDaysCount,
     videoSpeed
   );
 
-  // Fallback if videos haven't loaded yet: still distribute all 18 specialties across coverageDaysCount
-  const fallbackSpecsPerDay: string[][] = Array.from({ length: coverageDaysCount }, () => []);
-  if (curriculum.length === 0 && specialties.length > 0) {
+  // Fallback when videos catalog hasn't loaded yet
+  const fallbackSpecsPerDay: string[][] = Array.from({ length: Math.max(0, coverageDaysCount) }, () => []);
+  if (curriculum.length === 0 && specialties.length > 0 && coverageDaysCount > 0) {
     specialties.forEach((sp, i) => {
       const bucketIdx = Math.min(
         coverageDaysCount - 1,
@@ -762,7 +975,6 @@ export function buildStudyPlan(
   // 5. Assemble full calendar days (Study Days + Explicit Auto Rest Days)
   const days: StudyPlannerDay[] = [];
   const allSpecIds = specialties.map((s) => s.id);
-  const completedMap = progress.completedVideoSegments || {};
 
   let studyIdx = 0;
   let totalBreakAcrossStudyDays = 0;
@@ -772,28 +984,11 @@ export function buildStudyPlan(
   let totalSegmentsCount = 0;
   let completedSegmentsCount = 0;
 
-  // Coverage tracking per specialty
   const specScheduledDates = new Map<string, Set<string>>();
-  const specVideosMap = new Map<
-    string,
-    Map<
-      string,
-      {
-        videoId: string;
-        title: string;
-        durationText: string;
-        rawMin: number;
-        effMin: number;
-        isUkdiFeb27: boolean;
-        isSupplement?: boolean;
-        url: string;
-        segmentKeys: string[];
-      }
-    >
-  >();
+  const specSegmentKeys = new Map<string, Map<string, string[]>>();
   for (const s of specialties) {
     specScheduledDates.set(s.id, new Set());
-    specVideosMap.set(s.id, new Map());
+    specSegmentKeys.set(s.id, new Map());
   }
 
   const offset = progress.scheduleOffsetDays || 0;
@@ -860,7 +1055,6 @@ export function buildStudyPlan(
         daySpecs = rankedSpecs.slice(0, 4).map((s) => s.id);
       }
 
-      // Compute practice questions budget for this day (always paired with video!)
       const minQuizMin = Math.min(
         Math.max(10, Math.round(minutesPerQuestion * 5)),
         Math.max(10, Math.round(effectiveDailyStudyMinutes * 0.25))
@@ -886,36 +1080,19 @@ export function buildStudyPlan(
         breakDurationMinutes,
       });
 
-      // Record per-specialty coverage stats
       for (const sp of daySpecs) {
         specScheduledDates.get(sp)?.add(slot.date);
       }
       for (const seg of segs) {
         totalSegmentsCount += 1;
-        if (completedMap[seg.segmentKey]) completedSegmentsCount += 1;
+        if (isSegmentWatched(seg, progress)) completedSegmentsCount += 1;
         for (const sp of seg.specialties) {
           if (sp === 'all' || !specMap[sp]) continue;
           specScheduledDates.get(sp)?.add(slot.date);
-          const vMap = specVideosMap.get(sp)!;
-          const existing = vMap.get(seg.videoId);
-          if (existing) {
-            existing.rawMin += seg.rawMinutes;
-            existing.effMin += seg.effectiveMinutes;
-            existing.segmentKeys.push(seg.segmentKey);
-          } else {
-            const origVid = videos.find((v) => v.videoId === seg.videoId);
-            vMap.set(seg.videoId, {
-              videoId: seg.videoId,
-              title: seg.title,
-              durationText: origVid?.durationText || formatDurationId(seg.rawMinutes),
-              rawMin: seg.rawMinutes,
-              effMin: seg.effectiveMinutes,
-              isUkdiFeb27: seg.isUkdiFeb27,
-              isSupplement: seg.isSupplement,
-              url: origVid?.url || `https://www.youtube.com/watch?v=${seg.videoId}`,
-              segmentKeys: [seg.segmentKey],
-            });
-          }
+          const vSegMap = specSegmentKeys.get(sp)!;
+          const arr = vSegMap.get(seg.videoId) || [];
+          arr.push(seg.segmentKey);
+          vSegMap.set(seg.videoId, arr);
         }
       }
 
@@ -955,7 +1132,6 @@ export function buildStudyPlan(
         coveredSpecialtiesToday: isIntensifOnly ? [] : daySpecs,
       });
     } else {
-      // Phase 2: Post-Coverage Continuous Drill ("Latihan Tanpa Batas")
       if (!drillPhaseStartDate) drillPhaseStartDate = slot.date;
       const drillIdx = curStudyIdx - coverageDaysCount;
       const isLastStudyDay = curStudyIdx === totalStudyDays - 1;
@@ -1035,14 +1211,37 @@ export function buildStudyPlan(
     }
   }
 
-  // 6. Build 18-Specialty Coverage Summary
+  // 6. Build 18-Specialty Coverage Summary from FULL curriculum + watched intervals
   const coverageBySpecialty: SpecialtyCoverageStatus[] = specialties.map((sp) => {
     const dates = Array.from(specScheduledDates.get(sp.id) || []).sort();
-    const vList = Array.from(specVideosMap.get(sp.id)?.values() || []);
-    const segKeys = vList.flatMap((v) => v.segmentKeys);
-    const doneSegs = segKeys.filter((k) => Boolean(completedMap[k])).length;
-    const hasUkdi = vList.some((v) => v.isUkdiFeb27);
-    const hasSupp = vList.some((v) => v.isSupplement);
+    const specEntries = curriculum.filter(
+      (c) => !c.isFaseIntensif && c.effectiveSpecialties.includes(sp.id)
+    );
+    const vSegMap = specSegmentKeys.get(sp.id)!;
+
+    let totalSpecRawSec = 0;
+    let watchedSpecRawSec = 0;
+    const vidSummaries = specEntries.map((c) => {
+      const durSec = Math.max(600, c.video.durationSec || 3600);
+      const wSec = watchedSecByVideo.get(c.video.videoId) || 0;
+      totalSpecRawSec += durSec;
+      watchedSpecRawSec += Math.min(durSec, wSec);
+      return {
+        videoId: c.video.videoId,
+        title: cleanVideoTitle(c.video.title),
+        durationText: c.video.durationText || formatDurationId(Math.round(durSec / 60)),
+        durationSec: durSec,
+        watchedSec: Math.min(durSec, wSec),
+        isUkdiFeb27: c.isUkdiFeb27,
+        isSupplement: c.isSupplement,
+        url: c.video.url || `https://www.youtube.com/watch?v=${c.video.videoId}`,
+        segmentKeys: vSegMap.get(c.video.videoId) || [],
+      };
+    });
+
+    const isCompleted = totalSpecRawSec > 0 && watchedSpecRawSec >= totalSpecRawSec - 120 * Math.max(1, specEntries.length);
+    const hasUkdi = vidSummaries.some((v) => v.isUkdiFeb27);
+    const hasSupp = vidSummaries.some((v) => v.isSupplement);
     const primarySourceLabel =
       hasUkdi && hasSupp
         ? 'UKDI Feb 27 + Mediko Nov 26'
@@ -1053,6 +1252,8 @@ export function buildStudyPlan(
         : 'Ensiklopedia + Bank Soal';
 
     const answeredInSpec = Object.values(progress.srs).filter((r) => r.specialty === sp.id).length;
+    const allSegKeys = vidSummaries.flatMap((v) => v.segmentKeys);
+    const completedSegsInSpec = allSegKeys.filter((k) => Boolean(progress.completedVideoSegments?.[k])).length;
 
     return {
       specialtyId: sp.id,
@@ -1060,37 +1261,77 @@ export function buildStudyPlan(
       name: sp.name,
       color: sp.color,
       weight: sp.weight,
-      totalVideos: vList.length,
-      totalSegments: segKeys.length,
-      completedSegments: doneSegs,
-      totalVideoMinutes: vList.reduce((a, v) => a + v.rawMin, 0),
-      effectiveVideoMinutes: vList.reduce((a, v) => a + v.effMin, 0),
+      totalVideos: vidSummaries.length,
+      totalSegments: allSegKeys.length,
+      completedSegments: completedSegsInSpec,
+      watchedVideoMinutes: Math.round(watchedSpecRawSec / 60),
+      totalVideoMinutes: Math.round(totalSpecRawSec / 60),
+      effectiveVideoMinutes: Math.round(totalSpecRawSec / 60 / videoSpeed),
       scheduledDates: dates,
       firstDate: dates[0],
       lastDate: dates[dates.length - 1],
+      isCompleted,
       primarySourceLabel,
-      videos: vList.map((v) => ({
-        videoId: v.videoId,
-        title: v.title,
-        durationText: v.durationText,
-        isUkdiFeb27: v.isUkdiFeb27,
-        isSupplement: v.isSupplement,
-        url: v.url,
-        segmentKeys: v.segmentKeys,
-      })),
+      videos: vidSummaries,
       answeredQuestions: answeredInSpec,
       totalAvailableQuestions: sp.activeCount ?? sp.questionCount,
     };
   });
 
   const scheduledSpecialtiesCount = coverageBySpecialty.filter(
-    (c) => c.scheduledDates.length > 0
+    (c) => c.scheduledDates.length > 0 || c.isCompleted
   ).length;
   const effectiveDailyBreakMinutes =
     totalStudyDays > 0 ? Math.round(totalBreakAcrossStudyDays / totalStudyDays) : 0;
 
+  const overallVideoProgressPct =
+    totalVideoRawSec > 0
+      ? Math.min(100, Math.round((watchedVideoRawSecAll / totalVideoRawSec) * 100))
+      : 0;
+
   const reachedDrillDate = Boolean(drillPhaseStartDate && startDate >= drillPhaseStartDate);
-  const allVideosChecked = totalSegmentsCount > 0 && completedSegmentsCount >= totalSegmentsCount;
+  const allSegmentsChecked = totalSegmentsCount > 0 && completedSegmentsCount >= totalSegmentsCount;
+  const allMaterialsCoveredByProgress =
+    allVideosActuallyDone || allSegmentsChecked || reachedDrillDate;
+
+  // 7. Compute Adaptive Recalculation Status & Human-Friendly Message
+  let adaptiveStatus: PlannerAdaptiveStatus = 'on_track';
+  let adaptiveMessage = '';
+
+  if (allMaterialsCoveredByProgress) {
+    adaptiveStatus = 'completed';
+    adaptiveMessage = `Seluruh 18/18 stase & materi video telah tuntas! Semua ${drillDaysCount} hari tersisa otomatis dialihkan ke Fase Latihan Tanpa Batas.`;
+  } else {
+    const anchor = cfg.planAnchorDate || startDate;
+    const elapsedDays = Math.max(0, daysBetweenISO(anchor, startDate));
+    const totalAnchorSpan = Math.max(1, daysBetweenISO(anchor, cfg.examDate));
+    const expectedCoverageRatio = Math.min(
+      1,
+      elapsedDays / Math.max(1, Math.round(totalAnchorSpan * 0.75))
+    );
+    const actualRatio = totalVideoRawSec > 0 ? watchedVideoRawSecAll / totalVideoRawSec : 0;
+
+    if (elapsedDays > 0 && actualRatio < expectedCoverageRatio - 0.04) {
+      adaptiveStatus = 'behind';
+      const paceHint =
+        studyHoursMode === 'auto'
+          ? `target disesuaikan menjadi ${formatDurationId(effectiveDailyStudyMinutes)}/hari`
+          : `target tuntas materi disesuaikan ke ${formatDateId(coverageCompleteDate)}`;
+      adaptiveMessage = `Jadwal otomatis direkalkulasi: sisa ${remainingVideoCount} video (${formatDurationId(
+        remainingVideoEffectiveMinutes
+      )}) dibagi ulang ke ${coverageDaysCount} hari belajar tersisa (${paceHint}) agar 18/18 stase tetap tercover sebelum ujian.`;
+    } else if (
+      (elapsedDays > 0 && actualRatio > expectedCoverageRatio + 0.05) ||
+      (elapsedDays === 0 && actualRatio >= 0.04)
+    ) {
+      adaptiveStatus = 'ahead';
+      adaptiveMessage = `Lebih cepat dari target (${overallVideoProgressPct}% video selesai)! Sisa materi otomatis dihitung ulang sehingga beban harian lebih ringan & fase Latihan Tanpa Batas lebih leluasa (${drillDaysCount} hari).`;
+    } else {
+      adaptiveStatus = 'on_track';
+      adaptiveMessage =
+        'Mode adaptif aktif: setiap kali ada target video/soal yang terlewat atau selesai lebih cepat, sistem otomatis merekalkulasi sisa jadwal ke hari belajar yang tersisa agar 18/18 stase tetap tercover.';
+    }
+  }
 
   return {
     examDate: cfg.examDate,
@@ -1109,10 +1350,18 @@ export function buildStudyPlan(
     autoRecommendedStudyMinutes,
     totalVideoRawMinutes,
     totalVideoEffectiveMinutes,
+    watchedVideoRawMinutes,
+    remainingVideoRawMinutes,
+    remainingVideoEffectiveMinutes,
     totalVideoCount: curriculum.length,
+    completedVideoCount,
+    remainingVideoCount,
     totalVideoSegments: totalSegmentsCount,
     completedVideoSegmentsCount: completedSegmentsCount,
-    allMaterialsCoveredByProgress: allVideosChecked || reachedDrillDate,
+    overallVideoProgressPct,
+    adaptiveStatus,
+    adaptiveMessage,
+    allMaterialsCoveredByProgress,
     allSpecialtiesScheduled: scheduledSpecialtiesCount === specialties.length,
     scheduledSpecialtiesCount,
     totalScheduledQuestions,

@@ -35,10 +35,15 @@ import {
   shouldAutoCheck,
   type UpdateCheckResult,
 } from './lib/updater';
+import {
+  toggleFullVideoInProgress,
+  toggleVideoSegmentInProgress,
+} from './lib/studyPlanner';
 import type {
   Flashcard,
   IdMapData,
   ManifestData,
+  PlannerVideoSegment,
   QuestionFeedbackRecord,
   QuestionQualityFilter,
   QuizSessionConfig,
@@ -1122,16 +1127,12 @@ export default function App() {
     }
   };
 
-  const toggleVideoSegment = useCallback((segmentKey: string) => {
-    setProgress((p) => {
-      const cur = { ...(p.completedVideoSegments || {}) };
-      if (cur[segmentKey]) {
-        delete cur[segmentKey];
-      } else {
-        cur[segmentKey] = todayISO();
-      }
-      return { ...p, completedVideoSegments: cur };
-    });
+  const toggleVideoSegment = useCallback((seg: PlannerVideoSegment) => {
+    setProgress((p) => toggleVideoSegmentInProgress(p, seg, todayISO()));
+  }, []);
+
+  const toggleFullVideo = useCallback((videoId: string, durationSec: number) => {
+    setProgress((p) => toggleFullVideoInProgress(p, videoId, durationSec, todayISO()));
   }, []);
 
   const launchPlannerQuiz = async (opts: PlannerQuizLaunchOpts) => {
@@ -1684,12 +1685,26 @@ export default function App() {
                 videos={videos}
                 videosLoading={videosLoading}
                 onUpdatePlan={(cfg: StudyPlanConfig) =>
-                  setProgress((p) => ({ ...p, planConfig: cfg }))
+                  setProgress((p) => ({
+                    ...p,
+                    planConfig: {
+                      ...cfg,
+                      planAnchorDate: cfg.planAnchorDate || p.planConfig.planAnchorDate || todayISO(),
+                    },
+                  }))
                 }
                 onRebalance={() =>
-                  setProgress((p) => ({ ...p, scheduleOffsetDays: (p.scheduleOffsetDays || 0) + 1 }))
+                  setProgress((p) => ({
+                    ...p,
+                    scheduleOffsetDays: (p.scheduleOffsetDays || 0) + 1,
+                    planConfig: {
+                      ...p.planConfig,
+                      recalculateSkipTodayCompleted: todayISO(),
+                    },
+                  }))
                 }
                 onToggleVideoSegment={toggleVideoSegment}
+                onToggleFullVideo={toggleFullVideo}
                 onStartPlannerQuiz={launchPlannerQuiz}
                 onStartEndlessDrill={launchEndlessDrill}
                 onStartCbtMock={launchCbt}

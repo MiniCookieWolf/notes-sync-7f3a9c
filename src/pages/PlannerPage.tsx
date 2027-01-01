@@ -27,11 +27,13 @@ import {
   buildStudyPlan,
   formatDateId,
   formatDurationId,
+  isSegmentWatched,
 } from '../lib/studyPlanner';
 import type {
   EndlessDrillStrategy,
   ManifestData,
   PlannerQuizStyle,
+  PlannerVideoSegment,
   StudyPlanConfig,
   UserProgress,
   VideoItem,
@@ -64,7 +66,8 @@ interface PlannerPageProps {
   videosLoading?: boolean;
   onUpdatePlan: (cfg: StudyPlanConfig) => void;
   onRebalance: () => void;
-  onToggleVideoSegment: (segmentKey: string) => void;
+  onToggleVideoSegment: (seg: PlannerVideoSegment) => void;
+  onToggleFullVideo: (videoId: string, durationSec: number) => void;
   onStartPlannerQuiz: (opts: PlannerQuizLaunchOpts) => void;
   onStartEndlessDrill: (opts: EndlessDrillLaunchOpts) => void;
   onStartCbtMock: (count: number) => void;
@@ -112,6 +115,7 @@ export function PlannerPage({
   onUpdatePlan,
   onRebalance,
   onToggleVideoSegment,
+  onToggleFullVideo,
   onStartPlannerQuiz,
   onStartEndlessDrill,
   onStartCbtMock,
@@ -190,7 +194,6 @@ export function PlannerPage({
     [plan.days, today]
   );
 
-  const completedSegMap = progress.completedVideoSegments || {};
   const dueSrsCount = useMemo(() => getDueIds(progress.srs).length, [progress.srs]);
   const wrongCount = useMemo(
     () => Object.values(progress.srs).filter((r) => !r.lastCorrect).length,
@@ -335,10 +338,7 @@ export function PlannerPage({
   const totalPhaseStudy = Math.max(1, plan.totalStudyDays);
   const materiPct = Math.round((plan.coverageDaysCount / totalPhaseStudy) * 100);
   const drillPct = Math.max(0, 100 - materiPct);
-  const videoProgressPct =
-    plan.totalVideoSegments > 0
-      ? Math.round((plan.completedVideoSegmentsCount / plan.totalVideoSegments) * 100)
-      : 0;
+  const videoProgressPct = plan.overallVideoProgressPct;
   const maxDailyDrillQuestions = Math.max(
     10,
     Math.floor(plan.effectiveDailyStudyMinutes / plan.minutesPerQuestion)
@@ -586,24 +586,63 @@ export function PlannerPage({
             </section>
           )}
 
+          {/* Adaptive Recalculation Status Card */}
+          <section
+            className={`rounded-2xl border p-3.5 space-y-2 ${
+              plan.adaptiveStatus === 'behind'
+                ? dark
+                  ? 'border-amber-500/40 bg-amber-500/10 text-amber-100'
+                  : 'border-amber-300 bg-amber-50 text-amber-950'
+                : plan.adaptiveStatus === 'ahead' || plan.adaptiveStatus === 'completed'
+                ? dark
+                  ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-100'
+                  : 'border-emerald-300 bg-emerald-50 text-emerald-950'
+                : dark
+                ? 'border-cyan-500/35 bg-cyan-500/10 text-cyan-100'
+                : 'border-cyan-200 bg-cyan-50 text-cyan-950'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-black uppercase tracking-wide flex items-center gap-1.5">
+                <RefreshCw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                {plan.adaptiveStatus === 'behind'
+                  ? 'Rekalkulasi Adaptif Aktif'
+                  : plan.adaptiveStatus === 'ahead'
+                  ? 'Progres Lebih Cepat dari Target'
+                  : plan.adaptiveStatus === 'completed'
+                  ? 'Semua Materi Tuntas'
+                  : 'Jadwal Adaptif Otomatis'}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  onRebalance();
+                  setSaveToast(
+                    'Jadwal direkalkulasi ulang dari sisa materi & video yang belum selesai!'
+                  );
+                  window.setTimeout(() => setSaveToast(''), 4000);
+                }}
+                className={`shrink-0 rounded-lg border px-2 py-1 text-[10px] font-extrabold ${
+                  dark
+                    ? 'border-white/20 bg-white/10 text-white hover:bg-white/20'
+                    : 'border-slate-300 bg-white text-slate-900 hover:bg-slate-100'
+                }`}
+              >
+                Rekalkulasi Sekarang
+              </button>
+            </div>
+            <p className="text-[11px] leading-relaxed">{plan.adaptiveMessage}</p>
+          </section>
+
           {/* 2-Phase Master Progress Bar (Materi 18 Stase -> Latihan Tanpa Batas) */}
           <section className={`rounded-2xl border p-4 space-y-2.5 ${cardCls}`}>
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-xs font-extrabold uppercase tracking-wider">
                 Peta Fase Menuju Ujian
               </h3>
-              <button
-                type="button"
-                onClick={onRebalance}
-                className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold ${
-                  dark
-                    ? 'bg-cyan-500/15 text-cyan-300'
-                    : 'border border-cyan-200 bg-cyan-50 text-cyan-800'
-                }`}
-                title="Geser urutan evaluasi soal jika sempat terlewat"
-              >
-                <RefreshCw className="h-3 w-3" aria-hidden="true" /> Reschedule
-              </button>
+              <span className={`text-[11px] font-bold ${mutedText}`}>
+                {plan.completedVideoCount}/{plan.totalVideoCount} video ({videoProgressPct}%)
+              </span>
             </div>
             <div
               className={`flex h-3 overflow-hidden rounded-full ${
@@ -638,8 +677,8 @@ export function PlannerPage({
                   ? 'UKDI Corner Februari Sore 2027'
                   : 'Mediko Intensif Nov 2026'}
               </strong>{' '}
-              ({plan.completedVideoSegmentsCount}/{plan.totalVideoSegments} blok selesai •{' '}
-              {videoProgressPct}%). Setelah semua materi selesai ({formatDateId(plan.coverageCompleteDate)}),
+              (sisa {plan.remainingVideoCount} video • {formatDurationId(plan.remainingVideoEffectiveMinutes)}).
+              Setelah semua materi selesai ({formatDateId(plan.coverageCompleteDate)}),
               buka tab{' '}
               <button
                 type="button"
@@ -741,7 +780,7 @@ export function PlannerPage({
                         <Video className="h-3.5 w-3.5" aria-hidden="true" /> Video Materi Hari Ini
                       </p>
                       {todayEntry.videoSegments.map((seg) => {
-                        const checked = Boolean(completedSegMap[seg.segmentKey]);
+                        const checked = isSegmentWatched(seg, progress);
                         return (
                           <div
                             key={seg.segmentKey}
@@ -801,7 +840,7 @@ export function PlannerPage({
                               <button
                                 type="button"
                                 aria-pressed={checked}
-                                onClick={() => onToggleVideoSegment(seg.segmentKey)}
+                                onClick={() => onToggleVideoSegment(seg)}
                                 className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold ${
                                   checked
                                     ? 'border-emerald-500 bg-emerald-600 text-white'
@@ -817,6 +856,27 @@ export function PlannerPage({
                           </div>
                         );
                       })}
+                      {todayEntry.videoSegments.every((s) => isSegmentWatched(s, progress)) &&
+                        plan.remainingVideoCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onRebalance();
+                              setSaveToast(
+                                'Mantap! Video hari ini disimpan tuntas & materi berikutnya ditarik masuk.'
+                              );
+                              window.setTimeout(() => setSaveToast(''), 4000);
+                            }}
+                            className={`flex w-full items-center justify-center gap-1.5 rounded-xl border py-2 px-3 text-[11px] font-extrabold ${
+                              dark
+                                ? 'border-cyan-500/40 bg-cyan-500/15 text-cyan-200'
+                                : 'border-cyan-300 bg-cyan-50 text-cyan-900'
+                            }`}
+                          >
+                            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                            Semua Video Hari Ini Tuntas — Tarik Materi Berikutnya
+                          </button>
+                        )}
                     </div>
                   )}
 
@@ -943,7 +1003,7 @@ export function PlannerPage({
                 const isToday = day.date === today;
                 const log = progress.dailyLogs[day.date];
                 const quizDone = !day.isRestDay && Boolean(log && log.answered >= day.targetQuestions);
-                const vidsDoneCount = day.videoSegments.filter((s) => completedSegMap[s.segmentKey]).length;
+                const vidsDoneCount = day.videoSegments.filter((s) => isSegmentWatched(s, progress)).length;
 
                 if (day.isRestDay) {
                   return (
@@ -1048,7 +1108,7 @@ export function PlannerPage({
 
                     <div className="mt-3 space-y-2.5 border-t pt-3 border-slate-700/30">
                       {day.videoSegments.map((seg) => {
-                        const checked = Boolean(completedSegMap[seg.segmentKey]);
+                        const checked = isSegmentWatched(seg, progress);
                         return (
                           <div
                             key={seg.segmentKey}
@@ -1077,7 +1137,7 @@ export function PlannerPage({
                               <button
                                 type="button"
                                 aria-pressed={checked}
-                                onClick={() => onToggleVideoSegment(seg.segmentKey)}
+                                onClick={() => onToggleVideoSegment(seg)}
                                 className={`rounded-lg border px-2 py-1 text-[10px] font-bold ${
                                   checked
                                     ? 'border-emerald-500 bg-emerald-600 text-white'
@@ -1204,10 +1264,12 @@ export function PlannerPage({
 
           {plan.coverageBySpecialty.map((cov) => {
             const pct =
-              cov.totalSegments > 0
-                ? Math.round((cov.completedSegments / cov.totalSegments) * 100)
+              cov.totalVideoMinutes > 0
+                ? Math.min(100, Math.round((cov.watchedVideoMinutes / cov.totalVideoMinutes) * 100))
+                : cov.isCompleted
+                ? 100
                 : 0;
-            const doneAll = cov.totalSegments > 0 && cov.completedSegments >= cov.totalSegments;
+            const doneAll = cov.isCompleted;
             return (
               <details
                 key={cov.specialtyId}
@@ -1242,7 +1304,9 @@ export function PlannerPage({
                       )}
                     </div>
                     <p className={`mt-1 text-[11px] ${mutedText}`}>
-                      {cov.firstDate
+                      {doneAll
+                        ? 'Video stase tuntas'
+                        : cov.firstDate
                         ? `Jadwal: ${formatDateId(cov.firstDate)}${
                             cov.lastDate && cov.lastDate !== cov.firstDate
                               ? ` – ${formatDateId(cov.lastDate)}`
@@ -1260,7 +1324,11 @@ export function PlannerPage({
 
                 <div className="mt-3 space-y-2 border-t pt-3 border-slate-700/30">
                   {cov.videos.map((v) => {
-                    const segDone = v.segmentKeys.filter((k) => completedSegMap[k]).length;
+                    const vPct =
+                      v.durationSec > 0
+                        ? Math.min(100, Math.round((v.watchedSec / v.durationSec) * 100))
+                        : 0;
+                    const vDone = v.watchedSec >= v.durationSec - 120;
                     return (
                       <div
                         key={v.videoId}
@@ -1269,17 +1337,33 @@ export function PlannerPage({
                         <div className="min-w-0 flex-1">
                           <p className="text-[11px] font-bold truncate">{v.title}</p>
                           <p className={`text-[10px] ${mutedText}`}>
-                            Durasi {v.durationText} • {segDone}/{v.segmentKeys.length} blok selesai
+                            Durasi {v.durationText} • {vPct}% selesai
                           </p>
                         </div>
-                        <a
-                          href={v.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="shrink-0 rounded-lg bg-rose-600 px-2.5 py-1 text-[10px] font-extrabold text-white"
-                        >
-                          Buka Video
-                        </a>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <a
+                            href={v.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="rounded-lg bg-rose-600 px-2 py-1 text-[10px] font-extrabold text-white"
+                          >
+                            Buka
+                          </a>
+                          <button
+                            type="button"
+                            aria-pressed={vDone}
+                            onClick={() => onToggleFullVideo(v.videoId, v.durationSec)}
+                            className={`rounded-lg border px-2 py-1 text-[10px] font-bold ${
+                              vDone
+                                ? 'border-emerald-500 bg-emerald-600 text-white'
+                                : dark
+                                ? 'border-slate-700 bg-slate-800 text-slate-200'
+                                : 'border-slate-300 bg-white text-slate-700'
+                            }`}
+                          >
+                            {vDone ? '✓ Selesai' : 'Tandai'}
+                          </button>
+                        </div>
                       </div>
                     );
                   })}

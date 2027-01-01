@@ -291,6 +291,14 @@ export interface StudyPlanConfig {
   prioritizeUkdiFeb27?: boolean; // default true
   includeFaseIntensifVideos?: boolean; // default true
   startDate?: string; // optional YYYY-MM-DD
+  planAnchorDate?: string; // YYYY-MM-DD when user saved/started the current plan
+  recalculateSkipTodayCompleted?: string; // ISO date if user explicitly rolled forward today's completed segments
+}
+
+export interface VideoWatchInterval {
+  startSec: number;
+  endSec: number;
+  completedAt: string; // YYYY-MM-DD
 }
 
 export interface PlannerVideoSegment {
@@ -365,16 +373,20 @@ export interface SpecialtyCoverageStatus {
   totalVideos: number;
   totalSegments: number;
   completedSegments: number;
+  watchedVideoMinutes: number;
   totalVideoMinutes: number;
   effectiveVideoMinutes: number;
   scheduledDates: string[];
   firstDate?: string;
   lastDate?: string;
+  isCompleted: boolean;
   primarySourceLabel: string;
   videos: Array<{
     videoId: string;
     title: string;
     durationText: string;
+    durationSec: number;
+    watchedSec: number;
     isUkdiFeb27: boolean;
     isSupplement?: boolean;
     url: string;
@@ -383,6 +395,8 @@ export interface SpecialtyCoverageStatus {
   answeredQuestions: number;
   totalAvailableQuestions: number;
 }
+
+export type PlannerAdaptiveStatus = 'on_track' | 'behind' | 'ahead' | 'completed';
 
 export interface StudyPlanResult {
   examDate: string;
@@ -401,9 +415,17 @@ export interface StudyPlanResult {
   autoRecommendedStudyMinutes: number;
   totalVideoRawMinutes: number;
   totalVideoEffectiveMinutes: number;
+  watchedVideoRawMinutes: number;
+  remainingVideoRawMinutes: number;
+  remainingVideoEffectiveMinutes: number;
   totalVideoCount: number;
+  completedVideoCount: number;
+  remainingVideoCount: number;
   totalVideoSegments: number;
   completedVideoSegmentsCount: number;
+  overallVideoProgressPct: number;
+  adaptiveStatus: PlannerAdaptiveStatus;
+  adaptiveMessage: string;
   allMaterialsCoveredByProgress: boolean;
   allSpecialtiesScheduled: boolean;
   scheduledSpecialtiesCount: number;
@@ -451,6 +473,7 @@ export interface UserProgress {
   hiddenQuestionIds?: string[];
   studiedSubtopics?: Record<string, string>;
   completedVideoSegments?: Record<string, string>;
+  videoWatchRecords?: Record<string, VideoWatchInterval[]>;
   feedbackQueue?: QuestionFeedbackRecord[];
   dailyLogs: Record<string, DailyLog>;
   planConfig: StudyPlanConfig;

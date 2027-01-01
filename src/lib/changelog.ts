@@ -14,6 +14,21 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '2.6.1',
+    date: '2027-01-01',
+    title: 'Study Planner Adaptif Penuh: Rekalkulasi Otomatis Interval Video & Penyesuaian Target Harian',
+    changes: [
+      {
+        type: 'fitur',
+        text: 'Meningkatkan Study Planner menjadi adaptif penuh berbasis interval detik tonton (videoWatchRecords): setiap kali target terlewat atau hari berganti, seluruh sisa video yang belum selesai otomatis direkalkulasi ke sisa hari menuju ujian (menyesuaikan durasi harian pada Mode Auto atau tanggal selesai materi pada Mode Manual) agar 18/18 stase tetap tercover.',
+      },
+      {
+        type: 'fitur',
+        text: 'Segmen video yang sudah ditandai selesai sebelum hari ini otomatis dilewati dan dilanjutkan tepat di timestamp terakhir tanpa mengulang bagian yang sudah ditonton. Menambahkan kartu Status Adaptif (Sesuai Target / Rekalkulasi Aktif / Lebih Cepat / Tuntas), tombol "Rekalkulasi Sekarang" & "Tarik Materi Berikutnya", serta tombol tandai selesai per video penuh di tab 18 Stase (23/23 unit test lulus).',
+      },
+    ],
+  },
+  {
     version: '2.6.0',
     date: '2027-01-01',
     title: 'Tab Study Planner Cerdas: Prioritas Video UKDI Feb 2027, Pace 2 Mnt/Soal, Auto Istirahat, Cakupan 18/18 Stase & Tab Latihan Tanpa Batas',
