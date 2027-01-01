@@ -265,13 +265,68 @@ export interface DailyLog {
   xp: number;
 }
 
+export type PlannerStudyHoursMode = 'auto' | 'manual';
+
+export type PlannerQuizStyle = 'instant_review' | 'active_recall' | 'cbt_timed';
+
+export type EndlessDrillStrategy = 'unseen_all' | 'smart_mix' | 'wrong_and_srs' | 'custom_specs';
+
 export interface StudyPlanConfig {
   examDate: string; // YYYY-MM-DD
-  dailyMinutes: number;
+  dailyMinutes: number; // manual active study target (minutes/day)
   activeDays: number[]; // 0=Sun..6=Sat
   targetAccuracy: number; // e.g. 75
   reminderTime: string; // HH:mm
   notificationsEnabled: boolean;
+  setupCompleted?: boolean;
+  studyHoursMode?: PlannerStudyHoursMode; // 'auto' | 'manual'
+  minutesPerQuestion?: number; // default 2.0 (range 1..5)
+  quizStyle?: PlannerQuizStyle; // default 'instant_review'
+  autoBreakEnabled?: boolean; // default true
+  breakIntervalMinutes?: number; // default 50
+  breakDurationMinutes?: number; // default 10 (long break = 2x after 3 blocks)
+  autoRestDayEnabled?: boolean; // default true (1 weekly rest day)
+  restDayOfWeek?: number; // 0=Sun..6=Sat, default 0
+  videoSpeed?: number; // 1 | 1.25 | 1.5 | 1.75 | 2
+  prioritizeUkdiFeb27?: boolean; // default true
+  includeFaseIntensifVideos?: boolean; // default true
+  startDate?: string; // optional YYYY-MM-DD
+}
+
+export interface PlannerVideoSegment {
+  segmentKey: string;
+  videoId: string;
+  title: string;
+  playlistKey: string;
+  playlistTitle: string;
+  isUkdiFeb27: boolean;
+  isSupplement?: boolean;
+  specialties: string[];
+  partIndex: number;
+  totalParts: number;
+  startSec: number;
+  endSec: number;
+  rawMinutes: number;
+  effectiveMinutes: number;
+  startTs: string;
+  endTs: string;
+  url: string;
+}
+
+export type PlannerBlockKind = 'video' | 'quiz' | 'break' | 'rest';
+
+export interface PlannerTimelineBlock {
+  id: string;
+  kind: PlannerBlockKind;
+  title: string;
+  subtitle?: string;
+  durationMinutes: number;
+  startClock?: string;
+  endClock?: string;
+  videoSegment?: PlannerVideoSegment;
+  questionCount?: number;
+  specialties?: string[];
+  isLongBreak?: boolean;
 }
 
 export interface ScheduledDay {
@@ -283,6 +338,83 @@ export interface ScheduledDay {
   targetFlashcards: number;
   estimatedMinutes: number;
   focusLabel: string;
+}
+
+export interface StudyPlannerDay extends ScheduledDay {
+  plannerPhase: 'materi' | 'intensif' | 'drill' | 'rest';
+  isRestDay: boolean;
+  isTaperingDay?: boolean;
+  dayNumber: number;
+  studySessionIndex: number;
+  videoSegments: PlannerVideoSegment[];
+  videoMinutes: number;
+  quizMinutes: number;
+  breakMinutes: number;
+  activeStudyMinutes: number;
+  totalWithBreakMinutes: number;
+  timeline: PlannerTimelineBlock[];
+  coveredSpecialtiesToday: string[];
+}
+
+export interface SpecialtyCoverageStatus {
+  specialtyId: string;
+  shortName: string;
+  name: string;
+  color: string;
+  weight: number;
+  totalVideos: number;
+  totalSegments: number;
+  completedSegments: number;
+  totalVideoMinutes: number;
+  effectiveVideoMinutes: number;
+  scheduledDates: string[];
+  firstDate?: string;
+  lastDate?: string;
+  primarySourceLabel: string;
+  videos: Array<{
+    videoId: string;
+    title: string;
+    durationText: string;
+    isUkdiFeb27: boolean;
+    isSupplement?: boolean;
+    url: string;
+    segmentKeys: string[];
+  }>;
+  answeredQuestions: number;
+  totalAvailableQuestions: number;
+}
+
+export interface StudyPlanResult {
+  examDate: string;
+  startDate: string;
+  daysUntilExam: number;
+  totalCalendarDays: number;
+  totalStudyDays: number;
+  totalRestDays: number;
+  coverageDaysCount: number;
+  drillDaysCount: number;
+  coverageCompleteDate: string;
+  drillPhaseStartDate: string | null;
+  effectiveDailyStudyMinutes: number;
+  effectiveDailyBreakMinutes: number;
+  effectiveDailyTotalMinutes: number;
+  autoRecommendedStudyMinutes: number;
+  totalVideoRawMinutes: number;
+  totalVideoEffectiveMinutes: number;
+  totalVideoCount: number;
+  totalVideoSegments: number;
+  completedVideoSegmentsCount: number;
+  allMaterialsCoveredByProgress: boolean;
+  allSpecialtiesScheduled: boolean;
+  scheduledSpecialtiesCount: number;
+  totalScheduledQuestions: number;
+  minutesPerQuestion: number;
+  quizStyle: PlannerQuizStyle;
+  videoSpeed: number;
+  workloadLevel: 'santai' | 'ideal' | 'padat' | 'ekstrem';
+  workloadNote?: string;
+  days: StudyPlannerDay[];
+  coverageBySpecialty: SpecialtyCoverageStatus[];
 }
 
 export interface AppSettings {
@@ -318,6 +450,7 @@ export interface UserProgress {
   notes: Record<string, string>;
   hiddenQuestionIds?: string[];
   studiedSubtopics?: Record<string, string>;
+  completedVideoSegments?: Record<string, string>;
   feedbackQueue?: QuestionFeedbackRecord[];
   dailyLogs: Record<string, DailyLog>;
   planConfig: StudyPlanConfig;
@@ -327,6 +460,7 @@ export interface UserProgress {
 }
 
 export interface QuizSessionConfig {
+  sessionKey?: string;
   title: string;
   subtitle: string;
   questions: Question[];
@@ -337,6 +471,13 @@ export interface QuizSessionConfig {
   initialAnswers?: Record<string, string>;
   subtopicId?: string;
   subtopicTitle?: string;
+  isEndlessDrill?: boolean;
+  drillRound?: number;
+  drillBatchSize?: number;
+  drillStrategy?: EndlessDrillStrategy;
+  drillSpecialties?: string[];
+  minutesPerQuestion?: number;
+  autoBreakEveryQuestions?: number;
 }
 
 export interface ClassificationCard {

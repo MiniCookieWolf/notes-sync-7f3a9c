@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import {
   ArrowRight,
   Brain,
@@ -10,14 +11,15 @@ import {
   Zap,
 } from 'lucide-react';
 import { computeOverallReadiness, ENTRANCE_QUESTIONS_PER_SPECIALTY, getMotivationalPush, getRankInfo } from '../lib/motivation';
-import { buildAdaptiveSchedule } from '../lib/scheduler';
 import { computeSpecialtyStats, getDueIds } from '../lib/srs';
 import { daysBetweenISO, todayISO } from '../lib/storage';
-import type { ManifestData, UserProgress } from '../lib/types';
+import { buildStudyPlan, formatDurationId } from '../lib/studyPlanner';
+import type { ManifestData, UserProgress, VideoItem } from '../lib/types';
 
 interface HomePageProps {
   manifest: ManifestData;
   progress: UserProgress;
+  videos?: VideoItem[];
   onStartQuick5: () => void;
   onStartRandom: (count: number) => void;
   onStartDueSrs: () => void;
@@ -30,6 +32,7 @@ interface HomePageProps {
 export function HomePage({
   manifest,
   progress,
+  videos = [],
   onStartQuick5,
   onStartRandom,
   onStartDueSrs,
@@ -40,10 +43,14 @@ export function HomePage({
 }: HomePageProps) {
   const dark = progress.settings.darkMode;
   const includeExtra2025 = Boolean(progress.settings.includeExtra2025);
-  const effectiveSpecialties = manifest.specialties.map((s) => ({
-    ...s,
-    questionCount: s.questionCount + (includeExtra2025 ? s.extra2025Count || 0 : 0),
-  }));
+  const effectiveSpecialties = useMemo(
+    () =>
+      manifest.specialties.map((s) => ({
+        ...s,
+        questionCount: s.questionCount + (includeExtra2025 ? s.extra2025Count || 0 : 0),
+      })),
+    [manifest.specialties, includeExtra2025]
+  );
   const effectiveTotalQuestions =
     manifest.totalQuestions + (includeExtra2025 ? manifest.extra2025TotalQuestions || 0 : 0);
   const effectiveVerifiedQuestions =
@@ -62,13 +69,19 @@ export function HomePage({
   const readiness = computeOverallReadiness(progress, effectiveSpecialties);
   const rank = getRankInfo(progress.xp);
   const push = getMotivationalPush(progress, weakestSpec?.shortName || 'Bedah', dueIds.length);
-  const schedule = buildAdaptiveSchedule(effectiveSpecialties, progress);
-  const todayMission = schedule.find((d) => d.date === today) || schedule[0];
+  const studyPlan = useMemo(
+    () => buildStudyPlan(effectiveSpecialties, progress, videos),
+    [effectiveSpecialties, progress, videos]
+  );
+  const todayMission = studyPlan.days.find((d) => d.date === today) || studyPlan.days[0];
   const todayLog = progress.dailyLogs[today];
   const answeredToday = todayLog?.answered || 0;
-  const missionPct = todayMission
-    ? Math.min(100, Math.round((answeredToday / Math.max(1, todayMission.targetQuestions)) * 100))
-    : 0;
+  const missionPct =
+    todayMission && !todayMission.isRestDay
+      ? Math.min(100, Math.round((answeredToday / Math.max(1, todayMission.targetQuestions)) * 100))
+      : todayMission?.isRestDay
+      ? 100
+      : 0;
   const mutedText = dark ? 'text-slate-400' : 'text-slate-600';
   const trackBg = dark ? 'bg-slate-800' : 'bg-slate-200';
 
@@ -208,46 +221,101 @@ export function HomePage({
         </div>
       </section>
 
-      {/* Today's Scheduled Mission */}
+      {/* Today's Study Planner Mission */}
       {todayMission && (
         <section
           className={`rounded-2xl border p-4 ${
             dark ? 'border-slate-800 bg-slate-900' : 'border-slate-200 bg-white'
           }`}
         >
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <CalendarCheck className={`h-4 w-4 ${dark ? 'text-emerald-400' : 'text-emerald-600'}`} />
-              <span className={`text-xs font-extrabold uppercase tracking-wider ${dark ? 'text-emerald-400' : 'text-emerald-700'}`}>
-                Misi Jadwal Hari Ini • Fase {todayMission.phase}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <CalendarCheck className={`h-4 w-4 shrink-0 ${dark ? 'text-emerald-400' : 'text-emerald-600'}`} />
+              <span className={`text-xs font-extrabold uppercase tracking-wider truncate ${dark ? 'text-emerald-400' : 'text-emerald-700'}`}>
+                Study Planner Hari Ini •{' '}
+                {todayMission.isRestDay
+                  ? 'Auto Istirahat'
+                  : todayMission.plannerPhase === 'drill'
+                  ? 'Fase Drill'
+                  : todayMission.plannerPhase === 'intensif'
+                  ? 'Fase Intensif'
+                  : 'Fase Materi'}
               </span>
             </div>
-            <button onClick={() => onOpenTab('planner')} className={`text-[11px] font-semibold ${dark ? 'text-cyan-400' : 'text-cyan-700'}`}>
-              Atur Jadwal
+            <button
+              type="button"
+              onClick={() => onOpenTab('planner')}
+              className={`shrink-0 text-[11px] font-semibold ${dark ? 'text-cyan-400' : 'text-cyan-700'}`}
+            >
+              Buka Planner
             </button>
           </div>
 
           <h4 className="mt-2 text-base font-bold">{todayMission.focusLabel}</h4>
           <p className={`mt-0.5 text-xs ${mutedText}`}>
-            Target: {todayMission.targetQuestions} soal + {todayMission.targetSrs} review SRS ({todayMission.estimatedMinutes} menit)
+            {todayMission.isRestDay
+              ? 'Hari istirahat otomatis untuk konsolidasi memori — tanpa target materi baru.'
+              : `${
+                  todayMission.videoMinutes > 0
+                    ? `Video ${formatDurationId(todayMission.videoMinutes)} • `
+                    : ''
+                }${todayMission.targetQuestions} soal (${studyPlan.minutesPerQuestion} mnt/soal = ${formatDurationId(
+                  todayMission.quizMinutes
+                )})${
+                  todayMission.breakMinutes > 0
+                    ? ` • +${todayMission.breakMinutes}m auto istirahat`
+                    : ''
+                }`}
           </p>
 
-          <div className="mt-3 flex items-center gap-2">
-            <div className={`h-2 flex-1 overflow-hidden rounded-full ${trackBg}`}>
-              <div
-                className="h-full rounded-full bg-emerald-500 transition-all"
-                style={{ width: `${missionPct}%` }}
-              />
+          {!todayMission.isRestDay && (
+            <div className="mt-3 flex items-center gap-2">
+              <div className={`h-2 flex-1 overflow-hidden rounded-full ${trackBg}`}>
+                <div
+                  className="h-full rounded-full bg-emerald-500 transition-all"
+                  style={{ width: `${missionPct}%` }}
+                />
+              </div>
+              <span className={`text-xs font-bold ${dark ? 'text-emerald-400' : 'text-emerald-700'}`}>{missionPct}%</span>
             </div>
-            <span className={`text-xs font-bold ${dark ? 'text-emerald-400' : 'text-emerald-700'}`}>{missionPct}%</span>
-          </div>
+          )}
 
-          <button
-            onClick={() => onStartTodayMission(todayMission.specialties, todayMission.targetQuestions)}
-            className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 py-2.5 text-xs font-extrabold text-white shadow-md shadow-emerald-600/20 active:scale-[0.99]"
-          >
-            Kerjakan Misi Hari Ini <ArrowRight className="h-4 w-4" />
-          </button>
+          <div className="mt-3 flex gap-2">
+            {todayMission.isRestDay ? (
+              <button
+                type="button"
+                onClick={() => onOpenTab('planner')}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-teal-600 py-2.5 text-xs font-extrabold text-white shadow-md active:scale-[0.99]"
+              >
+                Lihat Jadwal Study Planner <ArrowRight className="h-4 w-4" />
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onStartTodayMission(todayMission.specialties, todayMission.targetQuestions)
+                  }
+                  className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-600 py-2.5 text-xs font-extrabold text-white shadow-md shadow-emerald-600/20 active:scale-[0.99]"
+                >
+                  Mulai {todayMission.targetQuestions} Soal <ArrowRight className="h-4 w-4" />
+                </button>
+                {todayMission.videoSegments.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenTab('planner')}
+                    className={`rounded-xl border px-3 py-2.5 text-xs font-bold ${
+                      dark
+                        ? 'border-slate-700 bg-slate-800 text-slate-200'
+                        : 'border-slate-300 bg-slate-100 text-slate-800'
+                    }`}
+                  >
+                    Video ({todayMission.videoSegments.length})
+                  </button>
+                )}
+              </>
+            )}
+          </div>
         </section>
       )}
 

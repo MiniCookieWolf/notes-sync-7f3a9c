@@ -69,6 +69,7 @@ interface QuizSessionProps {
     baselineAccuracy: number;
     baselineBySpecialty: Record<string, number>;
   }) => void;
+  onContinueEndlessDrill?: () => void;
   registerBackHandler?: (fn: (() => boolean) | null) => void;
   onExit: (summary?: { answered: number; correct: number; bySpec: Record<string, { total: number; correct: number }> }) => void;
 }
@@ -87,6 +88,7 @@ export function QuizSession({
   feedbackWebhookConfigured = false,
   onEntranceAnswer,
   onCompleteEntranceTest,
+  onContinueEndlessDrill,
   registerBackHandler,
   onExit,
 }: QuizSessionProps) {
@@ -1034,6 +1036,25 @@ export function QuizSession({
             onToggleHide={onToggleHideQuestion ? () => onToggleHideQuestion(q.id) : undefined}
           />
         )}
+        {/* Non-blocking Auto-Break Reminder during long study/drill sessions */}
+        {config.autoBreakEveryQuestions &&
+          answeredCount > 0 &&
+          answeredCount % config.autoBreakEveryQuestions === 0 &&
+          isRevealed && (
+            <div
+              role="status"
+              className={`rounded-2xl border px-3.5 py-2.5 text-xs ${
+                dark
+                  ? 'border-amber-500/40 bg-amber-500/10 text-amber-200'
+                  : 'border-amber-300 bg-amber-50 text-amber-900'
+              }`}
+            >
+              <span className="font-extrabold">Auto Istirahat:</span> Kamu sudah menyelesaikan{' '}
+              <strong>{answeredCount} soal</strong> (~
+              {Math.round(answeredCount * (config.minutesPerQuestion || 2))} menit). Rehat mata &amp;
+              minum air 5–10 menit sebelum lanjut agar fokus tetap optimal!
+            </div>
+          )}
       </main>
 
       {/* Bottom Prev / Next Bar */}
@@ -1042,12 +1063,12 @@ export function QuizSession({
           dark ? 'border-slate-800 bg-slate-900/95' : 'border-slate-200 bg-white/95'
         }`}
       >
-        <div className="mx-auto flex max-w-lg items-center justify-between gap-3">
+        <div className="mx-auto flex max-w-lg items-center justify-between gap-2.5">
           <button
             type="button"
             disabled={idx === 0}
             onClick={() => setIdx((i) => Math.max(0, i - 1))}
-            className={`flex items-center gap-1 rounded-xl border px-4 py-2.5 text-xs font-bold disabled:opacity-35 ${
+            className={`flex items-center gap-1 rounded-xl border px-3.5 py-2.5 text-xs font-bold disabled:opacity-35 ${
               dark ? 'border-slate-700 text-slate-200' : 'border-slate-300 text-slate-700'
             }`}
           >
@@ -1078,6 +1099,26 @@ export function QuizSession({
             >
               Soal Berikutnya <ArrowRight className="h-4 w-4" />
             </button>
+          ) : config.isEndlessDrill && onContinueEndlessDrill ? (
+            <div className="flex flex-1 items-center gap-2">
+              <button
+                type="button"
+                onClick={onContinueEndlessDrill}
+                className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 py-2.5 px-3 text-xs font-extrabold text-white shadow-md shadow-emerald-600/20"
+              >
+                Lanjut Ronde #{(config.drillRound || 1) + 1} (+{config.drillBatchSize || questions.length})
+                <ArrowRight className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={finishAndClose}
+                className={`rounded-xl border px-3 py-2.5 text-xs font-bold ${
+                  dark ? 'border-slate-700 bg-slate-800 text-slate-200' : 'border-slate-300 bg-slate-100 text-slate-800'
+                }`}
+              >
+                Selesai
+              </button>
+            </div>
           ) : (
             <button
               type="button"

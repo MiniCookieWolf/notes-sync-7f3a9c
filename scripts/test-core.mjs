@@ -613,5 +613,140 @@ test('v2.5.0: buildQuestionMindflow surfaces Question.diagnosis and selects 11-s
   assert.equal(mf.whyAnswer.source, 'subtopic');
 });
 
+const nodeFs = await import('node:fs');
+const {
+  buildPlannerICSFile,
+  buildPrioritizedVideoCurriculum,
+  buildStudyPlan,
+  UKDI_FEB27_PLAYLIST_KEY,
+} = await import('../src/lib/studyPlanner.ts');
+
+const realManifest = JSON.parse(
+  nodeFs.readFileSync(new URL('../public/data/manifest.json', import.meta.url), 'utf8')
+);
+const realVideosIndex = JSON.parse(
+  nodeFs.readFileSync(new URL('../public/data/videos_index.json', import.meta.url), 'utf8')
+);
+
+test('v2.6.0: Study Planner prioritizes UKDI Corner Feb 2027 and guarantees 18/18 specialty coverage', () => {
+  const curriculum = buildPrioritizedVideoCurriculum(
+    realManifest.specialties,
+    realVideosIndex.videos,
+    { prioritizeUkdiFeb27: true, includeFaseIntensifVideos: true }
+  );
+  // 30 UKDI Feb 27 videos + 1 Mediko Nov 26 Muskuloskeletal supplement = 31 videos
+  assert.equal(curriculum.length, 31);
+  const ukdiCount = curriculum.filter((c) => c.video.playlistKey === UKDI_FEB27_PLAYLIST_KEY).length;
+  assert.equal(ukdiCount, 30);
+  const muskSupp = curriculum.find((c) => c.isSupplement && c.effectiveSpecialties.includes('muskuloskeletal'));
+  assert.ok(muskSupp, 'Muskuloskeletal supplement video should be included');
+
+  const prog = defaultProgress();
+  prog.planConfig = {
+    ...prog.planConfig,
+    examDate: '2027-03-02',
+    studyHoursMode: 'auto',
+    minutesPerQuestion: 2,
+    quizStyle: 'instant_review',
+    autoBreakEnabled: true,
+    autoRestDayEnabled: true,
+    videoSpeed: 1,
+  };
+  const plan = buildStudyPlan(realManifest.specialties, prog, realVideosIndex.videos, '2027-01-01');
+  assert.equal(plan.allSpecialtiesScheduled, true);
+  assert.equal(plan.scheduledSpecialtiesCount, 18);
+  assert.equal(plan.totalVideoCount, 31);
+  assert.ok(plan.coverageDaysCount > 0);
+  assert.ok(plan.drillDaysCount > 0, 'Should reserve post-coverage endless drill days');
+  assert.ok(plan.totalRestDays > 0, 'Should schedule weekly auto rest days');
+  assert.ok(plan.drillPhaseStartDate && plan.drillPhaseStartDate > plan.coverageCompleteDate);
+});
+
+test('v2.6.0: Study Planner computes exact minutesPerQuestion math, chapter video splits, and intra-day auto breaks', () => {
+  const prog = defaultProgress();
+  prog.planConfig = {
+    ...prog.planConfig,
+    examDate: '2027-03-02',
+    studyHoursMode: 'auto',
+    minutesPerQuestion: 2,
+    quizStyle: 'instant_review',
+    autoBreakEnabled: true,
+    breakIntervalMinutes: 50,
+    breakDurationMinutes: 10,
+    videoSpeed: 1,
+  };
+  const plan2 = buildStudyPlan(realManifest.specialties, prog, realVideosIndex.videos, '2027-01-01');
+  const firstStudy = plan2.days.find((d) => !d.isRestDay);
+  assert.ok(firstStudy);
+  assert.equal(firstStudy.quizMinutes, Math.round(firstStudy.targetQuestions * 2));
+  assert.ok(firstStudy.breakMinutes > 0, 'Auto break minutes should be scheduled');
+  assert.ok(firstStudy.timeline.some((b) => b.kind === 'break'), 'Timeline should contain explicit break blocks');
+  assert.ok(firstStudy.videoSegments.every((s) => s.url.includes('youtube.com')));
+
+  // Changing minutesPerQuestion to 4 halves the drill-day question count proportionally
+  const prog4 = defaultProgress();
+  prog4.planConfig = { ...prog.planConfig, minutesPerQuestion: 4 };
+  const plan4 = buildStudyPlan(realManifest.specialties, prog4, realVideosIndex.videos, '2027-01-01');
+  const drill2 = plan2.days.find((d) => d.plannerPhase === 'drill' && !d.isTaperingDay);
+  const drill4 = plan4.days.find((d) => d.plannerPhase === 'drill' && !d.isTaperingDay);
+  assert.ok(drill2 && drill4);
+  assert.ok(drill2.targetQuestions > drill4.targetQuestions);
+  assert.equal(drill4.quizMinutes, Math.round(drill4.targetQuestions * 4));
+
+  // Disabling autoBreakEnabled produces zero break minutes
+  const progNoBreak = defaultProgress();
+  progNoBreak.planConfig = { ...prog.planConfig, autoBreakEnabled: false };
+  const planNoBreak = buildStudyPlan(realManifest.specialties, progNoBreak, realVideosIndex.videos, '2027-01-01');
+  assert.equal(planNoBreak.effectiveDailyBreakMinutes, 0);
+  assert.equal(planNoBreak.days.every((d) => d.breakMinutes === 0), true);
+});
+
+test('v2.6.0: Tight manual budget still covers 18/18 stase with honest advisory, and progress unlocks drill badge', () => {
+  const prog = defaultProgress();
+  prog.planConfig = {
+    ...prog.planConfig,
+    examDate: '2027-03-02',
+    studyHoursMode: 'manual',
+    dailyMinutes: 120,
+    videoSpeed: 1,
+    minutesPerQuestion: 2,
+  };
+  const tightPlan = buildStudyPlan(realManifest.specialties, prog, realVideosIndex.videos, '2027-01-01');
+  assert.equal(tightPlan.allSpecialtiesScheduled, true);
+  assert.equal(tightPlan.scheduledSpecialtiesCount, 18);
+  assert.ok(tightPlan.workloadNote, 'Should provide transparent workload advisory for tight manual hours');
+
+  // Marking all video segments completed flips allMaterialsCoveredByProgress to true
+  const allSegKeys = tightPlan.days.flatMap((d) => d.videoSegments.map((s) => s.segmentKey));
+  assert.ok(allSegKeys.length >= 31);
+  const completedProg = {
+    ...prog,
+    completedVideoSegments: Object.fromEntries(allSegKeys.map((k) => [k, '2027-01-01'])),
+  };
+  const donePlan = buildStudyPlan(realManifest.specialties, completedProg, realVideosIndex.videos, '2027-01-01');
+  assert.equal(donePlan.allMaterialsCoveredByProgress, true);
+  assert.equal(donePlan.completedVideoSegmentsCount, donePlan.totalVideoSegments);
+});
+
+test('v2.6.0: buildPlannerICSFile skips rest days, embeds video + question pace, and clamps late end times', () => {
+  const prog = defaultProgress();
+  prog.planConfig = {
+    ...prog.planConfig,
+    examDate: '2027-01-20',
+    studyHoursMode: 'auto',
+    minutesPerQuestion: 2,
+    autoBreakEnabled: true,
+    autoRestDayEnabled: true,
+    reminderTime: '23:00',
+  };
+  const plan = buildStudyPlan(realManifest.specialties, prog, realVideosIndex.videos, '2027-01-01');
+  const ics = buildPlannerICSFile(plan, '23:00');
+  const eventCount = (ics.match(/BEGIN:VEVENT/g) || []).length;
+  assert.equal(eventCount, plan.totalStudyDays, 'Rest days should not generate study VEVENTs');
+  assert.ok(ics.includes('2 mnt/soal'), 'ICS description should mention minutes per question');
+  assert.ok(ics.includes('DTEND:20270101T235900'), 'Late start should clamp cleanly to 23:59');
+});
+
+
 
 

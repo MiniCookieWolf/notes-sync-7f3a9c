@@ -5,7 +5,7 @@ import { ArrowUpCircle, Flame, Lock, Moon, Settings, Smartphone, Sun, WifiOff, X
 import { BottomNav, type TabId } from './components/BottomNav';
 import { ImageZoomModal } from './components/ImageZoomModal';
 import { QuizSession } from './components/QuizSession';
-import { loadAllQuestions, loadIdMap, loadManifest, loadSpecialtyQuestions } from './lib/dataLoader';
+import { loadAllQuestions, loadIdMap, loadManifest, loadSpecialtyQuestions, loadVideosIndex } from './lib/dataLoader';
 import {
   resolveFeedbackWebhookUrl,
   sendFeedbackToSheet,
@@ -46,10 +46,15 @@ import type {
   StudyPlanConfig,
   StudySubtopic,
   UserProgress,
+  VideoItem,
 } from './lib/types';
 import { HomePage } from './pages/HomePage';
 import { LibraryPage } from './pages/LibraryPage';
-import { PlannerPage } from './pages/PlannerPage';
+import {
+  PlannerPage,
+  type EndlessDrillLaunchOpts,
+  type PlannerQuizLaunchOpts,
+} from './pages/PlannerPage';
 import { QuizHubPage } from './pages/QuizHubPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { StatsPage } from './pages/StatsPage';
@@ -62,6 +67,8 @@ export default function App() {
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState(false);
   const [manifest, setManifest] = useState<ManifestData | null>(null);
+  const [videos, setVideos] = useState<VideoItem[]>([]);
+  const [videosLoading, setVideosLoading] = useState(false);
   const [loadError, setLoadError] = useState<string>('');
   const [progress, setProgress] = useState<UserProgress>(() => loadProgress());
   const [activeTab, setActiveTab] = useState<TabId>('home');
@@ -89,6 +96,8 @@ export default function App() {
   const syncingFeedbackRef = useRef(false);
   const lastAutoSyncKeyRef = useRef('');
   const deepLinkHandledRef = useRef(false);
+  const endlessDrillSeenRef = useRef<Set<string>>(new Set());
+  const lastEndlessDrillOptsRef = useRef<EndlessDrillLaunchOpts | null>(null);
 
   useEffect(() => {
     sessionRef.current = session;
@@ -239,6 +248,11 @@ export default function App() {
     loadManifest()
       .then(setManifest)
       .catch((err) => setLoadError(String(err)));
+    setVideosLoading(true);
+    loadVideosIndex()
+      .then((vidx) => setVideos(vidx.videos || []))
+      .catch(() => {})
+      .finally(() => setVideosLoading(false));
     loadIdMap().then((map) => {
       if (!map) return;
       idMapRef.current = map;
@@ -1108,29 +1122,187 @@ export default function App() {
     }
   };
 
-  const launchMission = async (specs: string[], count: number) => {
+  const toggleVideoSegment = useCallback((segmentKey: string) => {
+    setProgress((p) => {
+      const cur = { ...(p.completedVideoSegments || {}) };
+      if (cur[segmentKey]) {
+        delete cur[segmentKey];
+      } else {
+        cur[segmentKey] = todayISO();
+      }
+      return { ...p, completedVideoSegments: cur };
+    });
+  }, []);
+
+  const launchPlannerQuiz = async (opts: PlannerQuizLaunchOpts) => {
     if (!manifest) return;
     setLoadingQuiz(true);
     try {
+      const specsToLoad =
+        opts.specialties.length > 0
+          ? opts.specialties
+          : manifest.specialties.map((s) => s.id);
       const qs = await loadAllQuestions(
-        specs.length ? specs : manifest.specialties.map((s) => s.id),
+        specsToLoad,
         Boolean(progress.settings.includeExtra2025)
       );
       const hiddenIds = progress.hiddenQuestionIds || [];
+      const mode = opts.quizStyle === 'cbt_timed' ? 'cbt' : 'practice';
       const eligible = qs.filter((q) =>
-        isQuestionQuizEligible(q, { mode: 'practice', qualityFilter: 'eligible', hiddenIds })
+        isQuestionQuizEligible(q, {
+          mode,
+          qualityFilter: 'eligible',
+          hiddenIds,
+        })
       );
-      const picked = pickSmartMixQuestions(eligible, progress, manifest.specialties, count, true);
+      const picked = pickSmartMixQuestions(
+        eligible,
+        progress,
+        manifest.specialties,
+        opts.count,
+        true
+      );
+      const mpq = opts.minutesPerQuestion || progress.planConfig.minutesPerQuestion || 2;
       setSession({
-        title: 'Misi Jadwal Hari Ini',
-        subtitle: `${picked.length} soal`,
+        sessionKey: `planner-${Date.now()}`,
+        title: opts.title || 'Misi Study Planner',
+        subtitle: opts.subtitle || `${picked.length} soal`,
         questions: picked,
-        mode: 'practice',
-        activeRecallFirst: progress.settings.activeRecallDefault,
+        mode,
+        activeRecallFirst: opts.quizStyle === 'active_recall',
+        timeLimitSec:
+          mode === 'cbt' ? Math.max(300, Math.round(picked.length * mpq * 60)) : undefined,
+        minutesPerQuestion: mpq,
+        autoBreakEveryQuestions: opts.autoBreakEveryQuestions,
       });
     } finally {
       setLoadingQuiz(false);
     }
+  };
+
+  const launchEndlessDrill = async (opts: EndlessDrillLaunchOpts) => {
+    if (!manifest) return;
+    const round = opts.round || 1;
+    if (round === 1) {
+      endlessDrillSeenRef.current = new Set();
+    }
+    lastEndlessDrillOptsRef.current = { ...opts, round };
+
+    setLoadingQuiz(true);
+    try {
+      const specsToLoad =
+        opts.strategy === 'custom_specs' && opts.specialties && opts.specialties.length > 0
+          ? opts.specialties
+          : manifest.specialties.map((s) => s.id);
+      const allQ = await loadAllQuestions(
+        specsToLoad,
+        Boolean(progress.settings.includeExtra2025)
+      );
+      const hiddenIds = progress.hiddenQuestionIds || [];
+      const mode = opts.quizStyle === 'cbt_timed' ? 'cbt' : 'practice';
+      const eligible = allQ.filter((q) =>
+        isQuestionQuizEligible(q, {
+          mode,
+          qualityFilter: 'eligible',
+          hiddenIds,
+        })
+      );
+
+      const seenInMarathon = endlessDrillSeenRef.current;
+      let freshPool = eligible.filter((q) => !seenInMarathon.has(q.id));
+      if (freshPool.length < opts.batchSize && eligible.length > 0) {
+        // Wrap around cleanly only after exhausting all unseen questions in this marathon
+        endlessDrillSeenRef.current = new Set();
+        freshPool = eligible;
+      }
+
+      const curSrs = progressRef.current.srs;
+      let picked: typeof eligible = [];
+
+      if (opts.strategy === 'unseen_all' || opts.strategy === 'custom_specs') {
+        const neverAnswered = shuffleArray(freshPool.filter((q) => !curSrs[q.id]));
+        const previouslyAnswered = shuffleArray(freshPool.filter((q) => Boolean(curSrs[q.id])));
+        picked = [...neverAnswered, ...previouslyAnswered].slice(0, opts.batchSize);
+      } else if (opts.strategy === 'wrong_and_srs') {
+        const dueSet = new Set(getDueIds(curSrs));
+        const wrongOrDue = shuffleArray(
+          freshPool.filter((q) => {
+            const rec = curSrs[q.id];
+            return Boolean(rec && (!rec.lastCorrect || dueSet.has(q.id)));
+          })
+        );
+        const remainder = pickSmartMixQuestions(
+          freshPool.filter((q) => !wrongOrDue.some((w) => w.id === q.id)),
+          progressRef.current,
+          manifest.specialties,
+          Math.max(0, opts.batchSize - wrongOrDue.length),
+          true
+        );
+        picked = [...wrongOrDue, ...remainder].slice(0, opts.batchSize);
+      } else {
+        picked = pickSmartMixQuestions(
+          freshPool,
+          progressRef.current,
+          manifest.specialties,
+          opts.batchSize,
+          true
+        );
+      }
+
+      for (const q of picked) {
+        endlessDrillSeenRef.current.add(q.id);
+      }
+
+      const strategyName =
+        opts.strategy === 'unseen_all'
+          ? 'Soal Baru 18 Stase'
+          : opts.strategy === 'wrong_and_srs'
+          ? 'Soal Salah & SRS'
+          : opts.strategy === 'custom_specs'
+          ? 'Stase Pilihan'
+          : 'Smart Mix Blueprint';
+
+      setSession({
+        sessionKey: `endless-${round}-${Date.now()}`,
+        title: `Latihan Tanpa Batas • Ronde #${round}`,
+        subtitle: `${strategyName} • ${picked.length} Soal`,
+        questions: picked,
+        mode,
+        activeRecallFirst: opts.quizStyle === 'active_recall',
+        timeLimitSec:
+          mode === 'cbt'
+            ? Math.max(300, Math.round(picked.length * opts.minutesPerQuestion * 60))
+            : undefined,
+        isEndlessDrill: true,
+        drillRound: round,
+        drillBatchSize: opts.batchSize,
+        drillStrategy: opts.strategy,
+        drillSpecialties: opts.specialties,
+        minutesPerQuestion: opts.minutesPerQuestion,
+        autoBreakEveryQuestions: opts.autoBreakEveryQuestions,
+      });
+    } finally {
+      setLoadingQuiz(false);
+    }
+  };
+
+  const launchMission = async (specs: string[], count: number) => {
+    const cfg = progress.planConfig;
+    const quizStyle = cfg.quizStyle || (progress.settings.activeRecallDefault ? 'active_recall' : 'instant_review');
+    const mpq = cfg.minutesPerQuestion || 2;
+    const autoBreakEveryQuestions =
+      cfg.autoBreakEnabled !== false
+        ? Math.max(8, Math.round((cfg.breakIntervalMinutes || 50) / mpq))
+        : undefined;
+    await launchPlannerQuiz({
+      specialties: specs,
+      count,
+      quizStyle,
+      title: 'Misi Study Planner Hari Ini',
+      subtitle: `${count} soal (${mpq} mnt/soal)`,
+      minutesPerQuestion: mpq,
+      autoBreakEveryQuestions,
+    });
   };
 
   const handleUnlockSubmit = (e: React.FormEvent) => {
@@ -1209,6 +1381,7 @@ export default function App() {
   if (session) {
     return (
       <QuizSession
+        key={session.sessionKey || session.title}
         config={session}
         specialties={manifest.specialties}
         progress={progress}
@@ -1234,6 +1407,15 @@ export default function App() {
         feedbackWebhookConfigured={Boolean(validFeedbackWebhookUrl)}
         onEntranceAnswer={handleEntranceAnswer}
         onCompleteEntranceTest={handleCompleteEntranceTest}
+        onContinueEndlessDrill={
+          session.isEndlessDrill && lastEndlessDrillOptsRef.current
+            ? () => {
+                const prev = lastEndlessDrillOptsRef.current;
+                if (!prev) return;
+                void launchEndlessDrill({ ...prev, round: (prev.round || 1) + 1 });
+              }
+            : undefined
+        }
         registerBackHandler={registerModalBackHandler}
         onExit={() => setSession(null)}
       />
@@ -1447,6 +1629,7 @@ export default function App() {
               <HomePage
                 manifest={manifest}
                 progress={progress}
+                videos={videos}
                 onStartQuick5={() =>
                   launchRandomQuiz({
                     count: 5,
@@ -1498,13 +1681,19 @@ export default function App() {
               <PlannerPage
                 manifest={manifest}
                 progress={progress}
+                videos={videos}
+                videosLoading={videosLoading}
                 onUpdatePlan={(cfg: StudyPlanConfig) =>
                   setProgress((p) => ({ ...p, planConfig: cfg }))
                 }
                 onRebalance={() =>
                   setProgress((p) => ({ ...p, scheduleOffsetDays: (p.scheduleOffsetDays || 0) + 1 }))
                 }
-                onStartDayMission={launchMission}
+                onToggleVideoSegment={toggleVideoSegment}
+                onStartPlannerQuiz={launchPlannerQuiz}
+                onStartEndlessDrill={launchEndlessDrill}
+                onStartCbtMock={launchCbt}
+                onOpenLibrary={() => navigateTab('library')}
               />
             )}
 

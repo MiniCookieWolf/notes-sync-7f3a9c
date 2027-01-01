@@ -51,11 +51,23 @@ export function daysBetweenISO(startISO: string, endISO: string): number {
 export function defaultPlanConfig(): StudyPlanConfig {
   return {
     examDate: addDaysISO(todayISO(), 60),
-    dailyMinutes: 60,
-    activeDays: [0, 1, 2, 3, 4, 5, 6],
+    dailyMinutes: 180,
+    activeDays: [1, 2, 3, 4, 5, 6], // Mon-Sat active, Sun auto rest day
     targetAccuracy: 75,
-    reminderTime: '19:30',
+    reminderTime: '19:00',
     notificationsEnabled: false,
+    setupCompleted: false,
+    studyHoursMode: 'auto',
+    minutesPerQuestion: 2,
+    quizStyle: 'instant_review',
+    autoBreakEnabled: true,
+    breakIntervalMinutes: 50,
+    breakDurationMinutes: 10,
+    autoRestDayEnabled: true,
+    restDayOfWeek: 0,
+    videoSpeed: 1,
+    prioritizeUkdiFeb27: true,
+    includeFaseIntensifVideos: true,
   };
 }
 
@@ -70,6 +82,7 @@ export function defaultProgress(): UserProgress {
     bookmarks: [],
     notes: {},
     studiedSubtopics: {},
+    completedVideoSegments: {},
     feedbackQueue: [],
     dailyLogs: {},
     planConfig: defaultPlanConfig(),
@@ -107,6 +120,7 @@ export function loadProgress(): UserProgress {
       bookmarks: parsed.bookmarks || [],
       notes: parsed.notes || {},
       studiedSubtopics: parsed.studiedSubtopics || {},
+      completedVideoSegments: parsed.completedVideoSegments || {},
       feedbackQueue: Array.isArray(parsed.feedbackQueue) ? parsed.feedbackQueue : [],
       dailyLogs: parsed.dailyLogs || {},
       entranceTest: parsed.entranceTest,
@@ -204,6 +218,7 @@ export function parseBackupJSON(raw: string): {
       bookmarks: candidate.bookmarks || [],
       notes: candidate.notes || {},
       studiedSubtopics: candidate.studiedSubtopics || {},
+      completedVideoSegments: candidate.completedVideoSegments || {},
       feedbackQueue: Array.isArray(candidate.feedbackQueue) ? candidate.feedbackQueue : [],
       dailyLogs: candidate.dailyLogs || {},
       entranceTest: candidate.entranceTest,

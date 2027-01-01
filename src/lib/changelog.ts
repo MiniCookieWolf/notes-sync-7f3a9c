@@ -14,6 +14,29 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '2.6.0',
+    date: '2027-01-01',
+    title: 'Tab Study Planner Cerdas: Prioritas Video UKDI Feb 2027, Pace 2 Mnt/Soal, Auto Istirahat, Cakupan 18/18 Stase & Tab Latihan Tanpa Batas',
+    changes: [
+      {
+        type: 'fitur',
+        text: 'Menghadirkan tab Study Planner baru berbasis algoritma (studyPlanner.ts) yang menyusun jadwal otomatis dari tanggal target ujian, mendukung mode Jam Belajar Auto (rekomendasi algoritma) maupun Manual (30 menit – 12 jam/hari), kecepatan nonton video (1×–2×), serta dapat diatur saat setup awal maupun diedit kapan saja.',
+      },
+      {
+        type: 'fitur',
+        text: 'Memprioritaskan 30 video UKDI Corner Februari Sore 2027 (termasuk 26 video stase + 4 Fase Intensif) dan otomatis melengkapi 1 video Mediko Nov 2026 Muskuloskeletal agar 18/18 stase tercover 100% sebelum hari ujian, lengkap dengan perhitungan durasi asli, pemecahan segmen video berbasis chapter timestamp YouTube, checklist progres nonton, serta pelacak Cakupan 18 Stase.',
+      },
+      {
+        type: 'fitur',
+        text: 'Menambahkan kalkulator pace latihan soal (default 2 menit/soal, dapat diubah 1–5 menit/soal) untuk menghitung jumlah soal harian yang realistis, default mode "Baca, Jawab & Langsung Pembahasan per Soal" (bisa diubah ke Active Recall atau CBT), Auto Istirahat otomatis dalam sesi (Pomodoro/blok belajar + istirahat panjang tiap 3 blok) dan Auto Hari Libur Mingguan, serta sinkronisasi Export Google Calendar (.ics).',
+      },
+      {
+        type: 'fitur',
+        text: 'Menambahkan sub-tab khusus "Latihan Terus" (Latihan Tanpa Batas) setelah seluruh materi tercover untuk maraton soal sebanyak-banyaknya secara beruntun ronde demi ronde tanpa mengulang soal yang sama (mendukung strategi Soal Baru 18 Stase, Smart Mix Blueprint, Serang Soal Salah & SRS, atau Stase Pilihan) plus tombol "Lanjut Ronde Berikutnya" langsung di akhir QuizSession. Unit test diperluas menjadi 20/20 lulus dan cache PWA dinaikkan ke studypro-data-cache-v13.',
+      },
+    ],
+  },
+  {
     version: '2.5.0',
     date: '2026-12-29',
     title: 'QA Menyeluruh 30.361 Soal, Ensiklopedia Penyakit 11 Bagian (180 Subtopik), Diagnosis Sub-Window & Perbaikan Fitur Aplikasi',
