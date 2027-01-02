@@ -1,6 +1,7 @@
 import { computeSpecialtyStats } from './srs';
 import { addDaysISO, daysBetweenISO, todayISO } from './storage';
 import type {
+  ExamCountdown,
   PlannerAdaptiveStatus,
   PlannerQuizStyle,
   PlannerTimelineBlock,
@@ -9,6 +10,7 @@ import type {
   SpecialtyMeta,
   StudyPlanConfig,
   StudyPlannerDay,
+  StudyPlanLiveMetrics,
   StudyPlanResult,
   UserProgress,
   VideoItem,
@@ -90,12 +92,130 @@ export function formatDurationId(totalMinutes: number): string {
   return `${m} mnt`;
 }
 
+/** Ultra-compact Indonesian duration for dense 3-column mobile cards (e.g. "102j 17m", "4j 59m", "45m"). */
+export function formatCompactDurationId(totalMinutes: number): string {
+  const mins = Math.max(0, Math.round(totalMinutes));
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  if (h > 0 && m > 0) return `${h}j ${m}m`;
+  if (h > 0) return `${h}j`;
+  return `${m}m`;
+}
+
 /** Format minutes-from-midnight into HH:mm (wraps cleanly past 24:00). */
 export function formatClockMinutes(totalMinFromMidnight: number): string {
   const wrapped = ((Math.round(totalMinFromMidnight) % 1440) + 1440) % 1440;
   const hh = Math.floor(wrapped / 60);
   const mm = wrapped % 60;
   return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+}
+
+/** Local YYYY-MM-DD derived from a millisecond timestamp (no UTC drift). */
+export function localDateISOFromMs(nowMs = Date.now()): string {
+  const d = new Date(nowMs);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+/** Format timestamp into HH:mm:ss local clock string for live update status indicators. */
+export function formatClockWithSeconds(nowMs = Date.now()): string {
+  const d = new Date(nowMs);
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  const ss = String(d.getSeconds()).padStart(2, '0');
+  return `${hh}:${mm}:${ss}`;
+}
+
+/** Parse HH:mm safely into minutes from midnight [60..1439]. */
+export function parseTimeToMinutes(hhmm: string | undefined, fallbackMin: number): number {
+  if (!hhmm || !/^\d{1,2}:\d{2}$/.test(hhmm.trim())) return fallbackMin;
+  const [h, m] = hhmm.trim().split(':').map(Number);
+  if (Number.isNaN(h) || Number.isNaN(m)) return fallbackMin;
+  return clamp(h * 60 + m, 60, 1439);
+}
+
+/**
+ * Real-time countdown until UKMPPD exam morning (08:00 local time on examDateISO).
+ * Uses native Temporal.ZonedDateTime when available (DST-safe), falling back cleanly to local Date.
+ */
+export function computeExamCountdown(
+  examDateISO: string,
+  nowMs = Date.now(),
+  includeSeconds = true
+): ExamCountdown {
+  let remainingSec = 0;
+
+  try {
+    const TemporalAny = (
+      globalThis as unknown as {
+        Temporal?: {
+          Now: { timeZoneId: () => string };
+          Instant: {
+            fromEpochMilliseconds: (ms: number) => {
+              toZonedDateTimeISO: (tz: string) => {
+                until: (
+                  other: unknown,
+                  opts: { largestUnit: string; smallestUnit: string }
+                ) => { total: (unit: string) => number };
+              };
+            };
+          };
+          PlainDate: {
+            from: (iso: string) => {
+              toZonedDateTime: (opts: { timeZone: string; plainTime: string }) => unknown;
+            };
+          };
+        };
+      }
+    ).Temporal;
+
+    if (TemporalAny && /^\d{4}-\d{2}-\d{2}$/.test(examDateISO)) {
+      const tz = TemporalAny.Now.timeZoneId();
+      const nowZdt = TemporalAny.Instant.fromEpochMilliseconds(Math.floor(nowMs)).toZonedDateTimeISO(tz);
+      const examZdt = TemporalAny.PlainDate.from(examDateISO).toZonedDateTime({
+        timeZone: tz,
+        plainTime: '08:00:00',
+      });
+      const diff = nowZdt.until(examZdt, { largestUnit: 'second', smallestUnit: 'second' });
+      remainingSec = Math.max(0, Math.floor(diff.total('second')));
+    } else {
+      throw new Error('fallback');
+    }
+  } catch {
+    const [y, m, d] = (examDateISO || '').split('-').map(Number);
+    if (y && m && d) {
+      const targetMs = new Date(y, m - 1, d, 8, 0, 0, 0).getTime();
+      remainingSec = Math.max(0, Math.floor((targetMs - nowMs) / 1000));
+    }
+  }
+
+  const isExamReached = remainingSec <= 0;
+  const days = Math.floor(remainingSec / 86400);
+  const hours = Math.floor((remainingSec % 86400) / 3600);
+  const minutes = Math.floor((remainingSec % 3600) / 60);
+  const seconds = remainingSec % 60;
+
+  const pad2 = (n: number) => String(n).padStart(2, '0');
+  const formattedShort = isExamReached
+    ? 'Hari Ujian!'
+    : includeSeconds
+    ? `${days} hr ${pad2(hours)}j ${pad2(minutes)}m ${pad2(seconds)}d`
+    : `${days} hr ${pad2(hours)}j ${pad2(minutes)}m`;
+
+  const isoDuration = `P${days}DT${hours}H${minutes}M${seconds}S`;
+
+  return {
+    totalRemainingSec: remainingSec,
+    days,
+    hours,
+    minutes,
+    seconds,
+    isExamReached,
+    formattedShort,
+    isoDuration,
+  };
 }
 
 export function cleanVideoTitle(title: string): string {
@@ -245,6 +365,7 @@ export function toggleVideoSegmentInProgress(
       startSec: seg.startSec,
       endSec: seg.endSec,
       completedAt: today,
+      source: 'segment',
     });
     nextRecs[seg.videoId] = curList;
   }
@@ -279,7 +400,7 @@ export function toggleFullVideoInProgress(
   if (isFullDone) {
     delete nextRecs[videoId];
   } else {
-    nextRecs[videoId] = [{ startSec: 0, endSec: totalSec, completedAt: today }];
+    nextRecs[videoId] = [{ startSec: 0, endSec: totalSec, completedAt: today, source: 'full' }];
     nextSegMap[`${videoId}#1`] = today;
   }
 
@@ -747,23 +868,28 @@ function buildDailyTimeline(opts: {
 }
 
 /**
- * Adaptive Smart Study Planner Engine (v2.6.1):
- * - Automatically recalculates every day from `today` using ONLY unwatched video intervals:
+ * Real-Time Adaptive Smart Study Planner Engine (v2.6.3):
+ * - Automatically recalculates from `nowMs` using ONLY unwatched video intervals & remaining questions:
  *   * Missed target / fell behind -> unfinished videos automatically stay in queue & redistribute
  *     across fewer remaining study days (raising Auto daily hours or extending coverage date in Manual)
  *     while STILL guaranteeing 18/18 stase before exam day.
- *   * Completed segments prior to today (or today after explicit Roll-Forward) -> automatically
- *     subtracted down to exact seconds so watched parts never repeat, lightening Auto hours or
- *     unlocking the post-coverage Endless Drill phase earlier!
+ *   * Real-Time Mode -> continuously recalculates remaining study time today, live timeline clocks
+ *     starting from NOW (`HH:mm`), remaining usable time until daily cutoff, overflow spill-over
+ *     projection, and instantly prunes full-video / future-day completions without hiding today's
+ *     checked-off cards under the user's finger.
  */
 export function buildStudyPlan(
   specialties: SpecialtyMeta[],
   progress: UserProgress,
   videos: VideoItem[],
-  todayOverride?: string
+  todayOverride?: string,
+  nowMsOverride?: number
 ): StudyPlanResult {
   const cfg: StudyPlanConfig = progress.planConfig;
-  const startDate = todayOverride || todayISO();
+  const effectiveNowMs = nowMsOverride ?? Date.now();
+  const startDate = todayOverride || localDateISOFromMs(effectiveNowMs);
+  const nowDateObj = new Date(effectiveNowMs);
+  const nowMinutesOfDay = nowDateObj.getHours() * 60 + nowDateObj.getMinutes();
   const rawDaysUntilExam = daysBetweenISO(startDate, cfg.examDate);
   const daysUntilExam = Math.max(1, rawDaysUntilExam);
   const totalCalendarDays = clamp(daysUntilExam, 1, 180);
@@ -779,7 +905,11 @@ export function buildStudyPlan(
   const videoSpeed = clamp(Number(cfg.videoSpeed) || 1, 1, 2);
   const prioritizeUkdiFeb27 = cfg.prioritizeUkdiFeb27 !== false;
   const includeFaseIntensifVideos = cfg.includeFaseIntensifVideos !== false;
-  const includeTodayInSkip = cfg.recalculateSkipTodayCompleted === startDate;
+  const realtimeAutoUpdate = cfg.realtimeAutoUpdate !== false;
+  const dailyCutoffTime = cfg.dailyCutoffTime || '23:30';
+  const dailyCutoffMinutes = parseTimeToMinutes(dailyCutoffTime, 23 * 60 + 30);
+  const skipRestOfToday = cfg.skipRestOfTodayDate === startDate;
+  const includeTodayInSkip = cfg.recalculateSkipTodayCompleted === startDate || skipRestOfToday;
 
   const specMap: Record<string, SpecialtyMeta> = Object.fromEntries(
     specialties.map((s) => [s.id, s])
@@ -807,8 +937,19 @@ export function buildStudyPlan(
     const isRest = !effectiveActiveSet.has(dow);
     calendarSlots.push({ date: dISO, isRestDay: isRest, dayNumber: i + 1 });
   }
+  const todayWasActiveBeforeShift = Boolean(calendarSlots[0] && !calendarSlots[0].isRestDay);
+  let todayIsShiftedToTomorrow = false;
+  if (skipRestOfToday && calendarSlots.length > 1 && todayWasActiveBeforeShift) {
+    calendarSlots[0].isRestDay = true;
+    todayIsShiftedToTomorrow = true;
+    // Ensure at least one future study day exists
+    if (calendarSlots.slice(1).every((c) => c.isRestDay)) {
+      calendarSlots[1].isRestDay = false;
+    }
+  }
   if (calendarSlots.every((c) => c.isRestDay) && calendarSlots.length > 0) {
     calendarSlots[0].isRestDay = false;
+    todayIsShiftedToTomorrow = false;
   }
 
   const studyDayIndices = calendarSlots
@@ -824,7 +965,26 @@ export function buildStudyPlan(
   });
 
   const watchRecords = progress.videoWatchRecords || {};
-  const cutoff = { beforeDate: startDate, includeCutoffDate: includeTodayInSkip };
+
+  // Identify head video(s) currently assigned to Today so checking a segment on Today's card
+  // keeps its green checked badge visible for the rest of today, while ANY future video or
+  // full-video check-off (18 Stase tab) prunes the queue instantaneously in real-time mode!
+  const todayHeadVideoIds = new Set<string>();
+  if (!includeTodayInSkip && realtimeAutoUpdate) {
+    let headEffMin = 0;
+    for (const entry of curriculum) {
+      const totalSec = Math.max(600, entry.video.durationSec || 3600);
+      const preSpans = getUnwatchedSpansForVideo(watchRecords[entry.video.videoId], totalSec, {
+        beforeDate: startDate,
+        includeCutoffDate: false,
+      });
+      const preSec = preSpans.reduce((acc, s) => acc + (s.endSec - s.startSec), 0);
+      if (preSec <= 0) continue;
+      todayHeadVideoIds.add(entry.video.videoId);
+      headEffMin += preSec / 60 / videoSpeed;
+      if (headEffMin >= 75) break;
+    }
+  }
 
   let totalVideoRawSec = 0;
   let watchedVideoRawSecAll = 0;
@@ -837,16 +997,26 @@ export function buildStudyPlan(
     const totalSec = Math.max(600, entry.video.durationSec || 3600);
     totalVideoRawSec += totalSec;
 
-    // Total watched across all dates (including today) for progress indicators
-    const watchedAll = getWatchedSecondsForVideo(watchRecords[entry.video.videoId], totalSec);
+    // Total watched across all dates (including today) for real-time progress indicators
+    const recs = watchRecords[entry.video.videoId];
+    const watchedAll = getWatchedSecondsForVideo(recs, totalSec);
     watchedSecByVideo.set(entry.video.videoId, watchedAll);
     watchedVideoRawSecAll += watchedAll;
     if (watchedAll >= totalSec - 120) {
       completedVideoCount += 1;
     }
 
-    // Remaining spans to schedule (excludes anything finished BEFORE today, or today if rolled forward)
-    const spans = getUnwatchedSpansForVideo(watchRecords[entry.video.videoId], totalSec, cutoff);
+    const hasFullMarkToday = Boolean(
+      recs?.some((iv) => iv.completedAt === startDate && iv.source === 'full')
+    );
+    const excludeTodayForVideo =
+      includeTodayInSkip ||
+      (realtimeAutoUpdate && (!todayHeadVideoIds.has(entry.video.videoId) || hasFullMarkToday));
+
+    const spans = getUnwatchedSpansForVideo(recs, totalSec, {
+      beforeDate: startDate,
+      includeCutoffDate: excludeTodayForVideo,
+    });
     for (const sp of spans) {
       unwatchedQueue.push({
         entry,
@@ -996,6 +1166,7 @@ export function buildStudyPlan(
   for (let slotIdx = 0; slotIdx < calendarSlots.length; slotIdx += 1) {
     const slot = calendarSlots[slotIdx];
     if (slot.isRestDay) {
+      const isShiftedToday = slotIdx === 0 && todayIsShiftedToTomorrow;
       days.push({
         date: slot.date,
         phase: studyIdx < coverageDaysCount ? 'Fondasi' : 'Simulasi',
@@ -1008,7 +1179,9 @@ export function buildStudyPlan(
         targetSrs: 0,
         targetFlashcards: 0,
         estimatedMinutes: 0,
-        focusLabel: 'Hari Istirahat Otomatis (Recovery & Konsolidasi Memori)',
+        focusLabel: isShiftedToday
+          ? 'Sisa Hari Ini Digeser ke Besok (Rekalkulasi Otomatis)'
+          : 'Hari Istirahat Otomatis (Recovery & Konsolidasi Memori)',
         videoSegments: [],
         videoMinutes: 0,
         quizMinutes: 0,
@@ -1019,9 +1192,10 @@ export function buildStudyPlan(
           {
             id: `${slot.date}-rest`,
             kind: 'rest',
-            title: 'Hari Istirahat Otomatis',
-            subtitle:
-              'Tanpa target materi baru. Istirahat cukup menjaga retensi jangka panjang; opsional review 5–10 SRS santai.',
+            title: isShiftedToday ? 'Sisa Materi Digeser ke Besok' : 'Hari Istirahat Otomatis',
+            subtitle: isShiftedToday
+              ? 'Seluruh sisa video & soal yang belum selesai otomatis dibagi ulang ke hari belajar besok s.d. H-1.'
+              : 'Tanpa target materi baru. Istirahat cukup menjaga retensi jangka panjang; opsional review 5–10 SRS santai.',
             durationMinutes: 0,
           },
         ],
@@ -1333,6 +1507,143 @@ export function buildStudyPlan(
     }
   }
 
+  // 8. Compute Real-Time Live Remaining Metrics (updated continuously on clock ticks & progress edits)
+  const todayDay = days[0] || null;
+  const nowClock = formatClockMinutes(nowMinutesOfDay);
+  const remainingMinutesUntilCutoffToday = Math.max(0, dailyCutoffMinutes - nowMinutesOfDay);
+  const todayQuestionsDone = progress.dailyLogs[startDate]?.answered || 0;
+
+  let todayVideoSegmentsTotal = 0;
+  let todayVideoSegmentsRemaining = 0;
+  let todayRemainingVideoMinutes = 0;
+  let todayQuestionsTarget = 0;
+  let todayQuestionsRemaining = 0;
+  let todayRemainingQuizMinutes = 0;
+  let todayRemainingBreakMinutes = 0;
+  let todayRemainingActiveMinutes = 0;
+  let todayRemainingTotalMinutes = 0;
+  let todayCompletionPct = 100;
+  let estimatedFinishClock = nowClock;
+  let finishesPastMidnight = false;
+  let todayOverflowMinutes = 0;
+  let todayLiveTimeline: PlannerTimelineBlock[] = [];
+
+  if (todayDay && !todayDay.isRestDay) {
+    todayVideoSegmentsTotal = todayDay.videoSegments.length;
+    const remSegments = todayDay.videoSegments.filter((seg) => !isSegmentWatched(seg, progress));
+    todayVideoSegmentsRemaining = remSegments.length;
+    todayRemainingVideoMinutes = remSegments.reduce((acc, s) => acc + s.effectiveMinutes, 0);
+    todayQuestionsTarget = todayDay.targetQuestions;
+    todayQuestionsRemaining = Math.max(0, todayQuestionsTarget - todayQuestionsDone);
+    todayRemainingQuizMinutes = Math.round(todayQuestionsRemaining * minutesPerQuestion);
+    todayRemainingActiveMinutes = todayRemainingVideoMinutes + todayRemainingQuizMinutes;
+
+    if (todayRemainingActiveMinutes > 0) {
+      const liveTl = buildDailyTimeline({
+        date: startDate,
+        startTime: nowClock,
+        videoSegments: remSegments,
+        targetQuestions: todayQuestionsRemaining,
+        quizMinutes: todayRemainingQuizMinutes,
+        minutesPerQuestion,
+        quizStyle: todayDay.plannerPhase === 'drill' && todayDay.isTaperingDay ? quizStyle : quizStyle,
+        specialties: todayDay.specialties,
+        specMap,
+        autoBreakEnabled,
+        breakIntervalMinutes,
+        breakDurationMinutes,
+        isTaperingDay: todayDay.isTaperingDay,
+      });
+      todayLiveTimeline = liveTl.timeline;
+      todayRemainingBreakMinutes = liveTl.breakMinutes;
+    }
+
+    todayRemainingTotalMinutes = todayRemainingActiveMinutes + todayRemainingBreakMinutes;
+    const origActive = Math.max(1, todayDay.activeStudyMinutes);
+    const doneActive = Math.max(0, origActive - todayRemainingActiveMinutes);
+    todayCompletionPct =
+      todayRemainingActiveMinutes === 0
+        ? 100
+        : clamp(Math.round((doneActive / origActive) * 100), 0, 99);
+
+    const finishMin = nowMinutesOfDay + todayRemainingTotalMinutes;
+    estimatedFinishClock = formatClockMinutes(finishMin);
+    finishesPastMidnight = finishMin >= 1440;
+    todayOverflowMinutes = Math.max(0, todayRemainingTotalMinutes - remainingMinutesUntilCutoffToday);
+  }
+
+  const futureStudyDays = days.slice(1).filter((d) => !d.isRestDay);
+  const futureStudyDaysCount = futureStudyDays.length;
+  const futureScheduledQuestions = futureStudyDays.reduce((acc, d) => acc + d.targetQuestions, 0);
+  const totalRemainingQuestionsAllDays = todayQuestionsRemaining + futureScheduledQuestions;
+  const totalRemainingStudyMinutesAllDays =
+    remainingVideoEffectiveMinutes + Math.round(totalRemainingQuestionsAllDays * minutesPerQuestion);
+
+  let projectedDailyStudyMinutes = effectiveDailyStudyMinutes;
+  let projectedDailyStudyMinutesIfSpilled = effectiveDailyStudyMinutes;
+  if (remainingVideoEffectiveMinutes > 0) {
+    const futureDrillTarget =
+      futureStudyDaysCount >= 30
+        ? Math.max(7, Math.round(futureStudyDaysCount * 0.25))
+        : futureStudyDaysCount >= 12
+        ? Math.max(3, Math.round(futureStudyDaysCount * 0.2))
+        : futureStudyDaysCount >= 4
+        ? Math.max(1, Math.floor(futureStudyDaysCount * 0.2))
+        : 0;
+    const futureCoverageDays = Math.max(1, futureStudyDaysCount - futureDrillTarget);
+    const todayUsableFraction =
+      !todayDay || todayDay.isRestDay || todayRemainingActiveMinutes === 0
+        ? 0
+        : clamp(
+            remainingMinutesUntilCutoffToday / Math.max(60, effectiveDailyStudyMinutes),
+            0,
+            1
+          );
+    const effectiveCoverageDaysNow =
+      futureStudyDaysCount === 0 ? 1 : Math.max(1, futureCoverageDays + todayUsableFraction);
+
+    const rawLiveDaily = roundUpTo(
+      remainingVideoEffectiveMinutes / effectiveCoverageDaysNow / 0.72,
+      15
+    );
+    const rawSpilledDaily = roundUpTo(
+      remainingVideoEffectiveMinutes / Math.max(1, futureCoverageDays) / 0.72,
+      15
+    );
+    projectedDailyStudyMinutes =
+      studyHoursMode === 'manual' ? effectiveDailyStudyMinutes : Math.max(90, rawLiveDaily);
+    projectedDailyStudyMinutesIfSpilled = Math.max(90, rawSpilledDaily);
+  }
+
+  const liveMetrics: StudyPlanLiveMetrics = {
+    computedAtMs: effectiveNowMs,
+    nowClock,
+    dailyCutoffTime,
+    remainingMinutesUntilCutoffToday,
+    todayVideoSegmentsTotal,
+    todayVideoSegmentsRemaining,
+    todayRemainingVideoMinutes,
+    todayQuestionsTarget,
+    todayQuestionsDone,
+    todayQuestionsRemaining,
+    todayRemainingQuizMinutes,
+    todayRemainingBreakMinutes,
+    todayRemainingActiveMinutes,
+    todayRemainingTotalMinutes,
+    todayCompletionPct,
+    todayIsShiftedToTomorrow,
+    estimatedFinishClock,
+    finishesPastMidnight,
+    todayOverflowMinutes,
+    todayLiveTimeline,
+    totalRemainingStudyMinutesAllDays,
+    totalRemainingQuestionsAllDays,
+    futureStudyDaysCount,
+    projectedDailyStudyMinutes,
+    projectedDailyStudyMinutesIfSpilled,
+    projectedCoverageCompleteDate: coverageCompleteDate,
+  };
+
   return {
     examDate: cfg.examDate,
     startDate,
@@ -1372,6 +1683,7 @@ export function buildStudyPlan(
     workloadNote,
     days,
     coverageBySpecialty,
+    liveMetrics,
   };
 }
 

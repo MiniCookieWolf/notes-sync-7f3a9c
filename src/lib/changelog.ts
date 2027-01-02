@@ -14,6 +14,21 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '2.6.3',
+    date: '2027-01-02',
+    title: 'Kalkulasi Sisa Waktu Study Planner Real-Time (Opsi Live 1d/15d/1m, Timeline Jam Sekarang & Auto-Geser Lembur)',
+    changes: [
+      {
+        type: 'fitur',
+        text: 'Menambahkan Mode Real-Time (opsi ON/OFF 1-ketuk + pilihan frekuensi Tiap 1 detik / 15 detik / 1 menit & batas jam malam default 23:30) di Study Planner: countdown ujian berjalan live, sisa waktu hari ini & estimasi jam selesai ("Selesai ±HH:mm") langsung berkurang seketika setiap kali segmen video dicentang atau soal dikerjakan, serta Timeline Sesi Hari Ini otomatis menyesuaikan jam lokal sekarang tanpa menunggu besok.',
+      },
+      {
+        type: 'fitur',
+        text: 'Menambahkan deteksi real-time kehabisan waktu harian (overflow terhadap batas jam malam) lengkap dengan proyeksi ulang beban besok s.d. H-1 dan tombol 1-ketuk "Istirahat & Geser Sisa ke Besok" (bisa dibatalkan kapan saja), pemangkasan instan antrean video bila menandai video selesai di tab 18 Stase, sinkronisasi live kartu misi Beranda, dan perluasan unit test menjadi 28/28 lulus.',
+      },
+    ],
+  },
+  {
     version: '2.6.2',
     date: '2027-01-01',
     title: 'Perbaikan Keandalan Cek & Terapkan Update PWA (Cache-Busted Reload, Auto-Banner & Paksa Refresh)',

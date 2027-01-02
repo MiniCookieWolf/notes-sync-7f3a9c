@@ -293,12 +293,17 @@ export interface StudyPlanConfig {
   startDate?: string; // optional YYYY-MM-DD
   planAnchorDate?: string; // YYYY-MM-DD when user saved/started the current plan
   recalculateSkipTodayCompleted?: string; // ISO date if user explicitly rolled forward today's completed segments
+  skipRestOfTodayDate?: string; // ISO date if user shifted remaining load of today to tomorrow+
+  realtimeAutoUpdate?: boolean; // default true — continuous live remaining-time & schedule recalculation
+  realtimeIntervalSec?: 1 | 15 | 60; // default 1 — refresh cadence (1s live / 15s fast / 60s battery saver)
+  dailyCutoffTime?: string; // HH:mm default '23:30' — end-of-day cutoff to compute usable hours left today
 }
 
 export interface VideoWatchInterval {
   startSec: number;
   endSec: number;
   completedAt: string; // YYYY-MM-DD
+  source?: 'segment' | 'full';
 }
 
 export interface PlannerVideoSegment {
@@ -398,6 +403,46 @@ export interface SpecialtyCoverageStatus {
 
 export type PlannerAdaptiveStatus = 'on_track' | 'behind' | 'ahead' | 'completed';
 
+export interface ExamCountdown {
+  totalRemainingSec: number;
+  days: number;
+  hours: number;
+  minutes: number;
+  seconds: number;
+  isExamReached: boolean;
+  formattedShort: string;
+  isoDuration: string;
+}
+
+export interface StudyPlanLiveMetrics {
+  computedAtMs: number;
+  nowClock: string; // HH:mm
+  dailyCutoffTime: string; // HH:mm
+  remainingMinutesUntilCutoffToday: number;
+  todayVideoSegmentsTotal: number;
+  todayVideoSegmentsRemaining: number;
+  todayRemainingVideoMinutes: number;
+  todayQuestionsTarget: number;
+  todayQuestionsDone: number;
+  todayQuestionsRemaining: number;
+  todayRemainingQuizMinutes: number;
+  todayRemainingBreakMinutes: number;
+  todayRemainingActiveMinutes: number;
+  todayRemainingTotalMinutes: number;
+  todayCompletionPct: number;
+  todayIsShiftedToTomorrow: boolean;
+  estimatedFinishClock: string; // HH:mm starting from nowClock
+  finishesPastMidnight: boolean;
+  todayOverflowMinutes: number;
+  todayLiveTimeline: PlannerTimelineBlock[];
+  totalRemainingStudyMinutesAllDays: number;
+  totalRemainingQuestionsAllDays: number;
+  futureStudyDaysCount: number;
+  projectedDailyStudyMinutes: number;
+  projectedDailyStudyMinutesIfSpilled: number;
+  projectedCoverageCompleteDate: string;
+}
+
 export interface StudyPlanResult {
   examDate: string;
   startDate: string;
@@ -437,6 +482,7 @@ export interface StudyPlanResult {
   workloadNote?: string;
   days: StudyPlannerDay[];
   coverageBySpecialty: SpecialtyCoverageStatus[];
+  liveMetrics: StudyPlanLiveMetrics;
 }
 
 export interface AppSettings {

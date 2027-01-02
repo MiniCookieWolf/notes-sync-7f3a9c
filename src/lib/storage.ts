@@ -68,6 +68,9 @@ export function defaultPlanConfig(): StudyPlanConfig {
     videoSpeed: 1,
     prioritizeUkdiFeb27: true,
     includeFaseIntensifVideos: true,
+    realtimeAutoUpdate: true,
+    realtimeIntervalSec: 1,
+    dailyCutoffTime: '23:30',
   };
 }
 

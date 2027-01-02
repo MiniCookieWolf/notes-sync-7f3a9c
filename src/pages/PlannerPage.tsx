@@ -21,13 +21,17 @@ import {
   Zap,
 } from 'lucide-react';
 import { getDueIds } from '../lib/srs';
-import { addDaysISO, daysBetweenISO, todayISO } from '../lib/storage';
+import { addDaysISO, daysBetweenISO } from '../lib/storage';
 import {
   buildPlannerICSFile,
   buildStudyPlan,
+  computeExamCountdown,
+  formatClockWithSeconds,
+  formatCompactDurationId,
   formatDateId,
   formatDurationId,
   isSegmentWatched,
+  localDateISOFromMs,
 } from '../lib/studyPlanner';
 import type {
   EndlessDrillStrategy,
@@ -66,6 +70,7 @@ interface PlannerPageProps {
   videosLoading?: boolean;
   onUpdatePlan: (cfg: StudyPlanConfig) => void;
   onRebalance: () => void;
+  onToggleShiftToday?: (shift: boolean) => void;
   onToggleVideoSegment: (seg: PlannerVideoSegment) => void;
   onToggleFullVideo: (videoId: string, durationSec: number) => void;
   onStartPlannerQuiz: (opts: PlannerQuizLaunchOpts) => void;
@@ -86,6 +91,11 @@ const SUB_TABS: Array<{ id: PlannerSubTab; label: string }> = [
 const DAY_LABELS = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
 const VIDEO_SPEEDS = [1, 1.25, 1.5, 1.75, 2];
 const MANUAL_HOUR_PRESETS = [60, 120, 180, 240, 300, 360, 480];
+const REALTIME_CADENCE_OPTIONS: Array<{ sec: 1 | 15 | 60; short: string; label: string }> = [
+  { sec: 1, short: '1d', label: 'Tiap 1 detik (Live)' },
+  { sec: 15, short: '15d', label: 'Tiap 15 detik (Cepat)' },
+  { sec: 60, short: '1m', label: 'Tiap 1 menit (Hemat)' },
+];
 const QUIZ_STYLE_META: Record<
   PlannerQuizStyle,
   { label: string; short: string; desc: string }
@@ -114,6 +124,7 @@ export function PlannerPage({
   videosLoading = false,
   onUpdatePlan,
   onRebalance,
+  onToggleShiftToday,
   onToggleVideoSegment,
   onToggleFullVideo,
   onStartPlannerQuiz,
@@ -123,7 +134,48 @@ export function PlannerPage({
 }: PlannerPageProps) {
   const dark = progress.settings.darkMode;
   const cfg = progress.planConfig;
-  const today = todayISO();
+  const realtimeEnabled = cfg.realtimeAutoUpdate !== false;
+  const realtimeIntervalSec: 1 | 15 | 60 =
+    cfg.realtimeIntervalSec === 15 || cfg.realtimeIntervalSec === 60 ? cfg.realtimeIntervalSec : 1;
+
+  // Battery-safe real-time clock ticker (pauses while tab is hidden, syncs immediately on focus/visible)
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  useEffect(() => {
+    const syncNow = () => setNowMs(Date.now());
+    syncNow();
+    const onVis = () => {
+      if (document.visibilityState === 'visible') syncNow();
+    };
+    window.addEventListener('focus', syncNow);
+    document.addEventListener('visibilitychange', onVis);
+
+    if (!realtimeEnabled) {
+      return () => {
+        window.removeEventListener('focus', syncNow);
+        document.removeEventListener('visibilitychange', onVis);
+      };
+    }
+
+    const id = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        setNowMs(Date.now());
+      }
+    }, realtimeIntervalSec * 1000);
+
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener('focus', syncNow);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [realtimeEnabled, realtimeIntervalSec]);
+
+  // Quantize heavy schedule recalculation to minute ticks (0ms instant on any progress/config change)
+  const planNowMs = Math.floor(nowMs / 60000) * 60000;
+  const today = localDateISOFromMs(planNowMs);
+  const examCountdown = useMemo(
+    () => computeExamCountdown(cfg.examDate, nowMs, realtimeEnabled && realtimeIntervalSec === 1),
+    [cfg.examDate, nowMs, realtimeEnabled, realtimeIntervalSec]
+  );
 
   // Start on Setup tab on very first visit until user saves their planner, or Jadwal once configured
   const [subTab, setSubTab] = useState<PlannerSubTab>(() =>
@@ -158,11 +210,12 @@ export function PlannerPage({
     setDrillStyle(cfg.quizStyle || 'instant_review');
   }, [cfg]);
 
-  // Active plan from saved config
+  // Active plan from saved config (automatically recalculates on minute ticks, date rollovers & progress updates)
   const plan = useMemo(
-    () => buildStudyPlan(manifest.specialties, progress, videos),
-    [manifest.specialties, progress, videos]
+    () => buildStudyPlan(manifest.specialties, progress, videos, undefined, planNowMs),
+    [manifest.specialties, progress, videos, planNowMs]
   );
+  const live = plan.liveMetrics;
 
   // Live preview plan for the Setup & Edit form
   const draftPreviewPlan = useMemo(() => {
@@ -170,9 +223,11 @@ export function PlannerPage({
     return buildStudyPlan(
       manifest.specialties,
       { ...progress, planConfig: draft },
-      videos
+      videos,
+      undefined,
+      planNowMs
     );
-  }, [subTab, manifest.specialties, progress, draft, videos, plan]);
+  }, [subTab, manifest.specialties, progress, draft, videos, plan, planNowMs]);
 
   const mutedText = dark ? 'text-slate-400' : 'text-slate-600';
   const cardCls = dark
@@ -586,9 +641,9 @@ export function PlannerPage({
             </section>
           )}
 
-          {/* Adaptive Recalculation Status Card */}
+          {/* Real-Time Remaining & Adaptive Recalculation Card */}
           <section
-            className={`rounded-2xl border p-3.5 space-y-2 ${
+            className={`rounded-2xl border p-3.5 space-y-2.5 ${
               plan.adaptiveStatus === 'behind'
                 ? dark
                   ? 'border-amber-500/40 bg-amber-500/10 text-amber-100'
@@ -603,35 +658,274 @@ export function PlannerPage({
             }`}
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-black uppercase tracking-wide flex items-center gap-1.5">
-                <RefreshCw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                {plan.adaptiveStatus === 'behind'
-                  ? 'Rekalkulasi Adaptif Aktif'
-                  : plan.adaptiveStatus === 'ahead'
-                  ? 'Progres Lebih Cepat dari Target'
-                  : plan.adaptiveStatus === 'completed'
-                  ? 'Semua Materi Tuntas'
-                  : 'Jadwal Adaptif Otomatis'}
+              <span className="text-[11px] font-black uppercase tracking-wide flex items-center gap-1.5 min-w-0">
+                <span
+                  aria-hidden="true"
+                  className={`inline-block h-2 w-2 shrink-0 rounded-full ${
+                    realtimeEnabled
+                      ? 'bg-emerald-400 animate-pulse'
+                      : dark
+                      ? 'bg-slate-500'
+                      : 'bg-slate-400'
+                  }`}
+                />
+                <span className="truncate">
+                  {plan.adaptiveStatus === 'behind'
+                    ? 'Rekalkulasi Aktif'
+                    : plan.adaptiveStatus === 'ahead'
+                    ? 'Lebih Cepat'
+                    : plan.adaptiveStatus === 'completed'
+                    ? 'Materi Tuntas'
+                    : realtimeEnabled
+                    ? 'Sisa Waktu Live'
+                    : 'Mode Manual'}
+                </span>
               </span>
+
+              <label
+                htmlFor="planner-realtime-quick-switch"
+                className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1 text-[10px] font-extrabold ${
+                  realtimeEnabled
+                    ? dark
+                      ? 'border-emerald-400/40 bg-emerald-500/20 text-emerald-200'
+                      : 'border-emerald-400 bg-emerald-100 text-emerald-900'
+                    : dark
+                    ? 'border-white/15 bg-white/5 text-slate-300'
+                    : 'border-slate-300 bg-white text-slate-700'
+                }`}
+              >
+                <input
+                  id="planner-realtime-quick-switch"
+                  type="checkbox"
+                  role="switch"
+                  {...({ switch: '' } as Record<string, string>)}
+                  checked={realtimeEnabled}
+                  onChange={(e) => {
+                    const nextOn = e.target.checked;
+                    onUpdatePlan({ ...cfg, realtimeAutoUpdate: nextOn });
+                    setSaveToast(
+                      nextOn
+                        ? `Mode Real-Time aktif — sisa waktu & jadwal otomatis dihitung ulang tiap ${
+                            realtimeIntervalSec === 1
+                              ? '1 detik'
+                              : realtimeIntervalSec === 15
+                              ? '15 detik'
+                              : '1 menit'
+                          }.`
+                        : 'Mode Real-Time dimatikan (update saat tombol Rekalkulasi ditekan / hari berganti).'
+                    );
+                    window.setTimeout(() => setSaveToast(''), 3500);
+                  }}
+                  className="h-3.5 w-3.5 cursor-pointer accent-emerald-500"
+                />
+                <span>Real-Time</span>
+              </label>
+            </div>
+
+            {/* Live 3-Column Remaining Time Strip */}
+            <div className="grid grid-cols-3 gap-1.5">
+              <div
+                className={`min-w-0 rounded-xl border px-2 py-1.5 ${
+                  dark ? 'border-white/10 bg-slate-950/50' : 'border-slate-200/80 bg-white/85'
+                }`}
+              >
+                <p className={`text-[9px] font-bold uppercase tracking-wide ${mutedText}`}>
+                  Sisa Ujian
+                </p>
+                <time
+                  dateTime={examCountdown.isoDuration}
+                  className="mt-0.5 block font-mono text-[11px] font-black tabular-nums leading-tight"
+                >
+                  {examCountdown.isExamReached
+                    ? 'Hari H!'
+                    : `${examCountdown.days}h ${String(examCountdown.hours).padStart(2, '0')}j`}
+                </time>
+                <p className={`font-mono text-[9px] tabular-nums ${mutedText}`}>
+                  {examCountdown.isExamReached
+                    ? formatDateId(plan.examDate)
+                    : realtimeEnabled && realtimeIntervalSec === 1
+                    ? `${String(examCountdown.minutes).padStart(2, '0')}m ${String(
+                        examCountdown.seconds
+                      ).padStart(2, '0')}d`
+                    : `${String(examCountdown.minutes).padStart(2, '0')} mnt`}
+                </p>
+              </div>
+
+              <div
+                className={`min-w-0 rounded-xl border px-2 py-1.5 ${
+                  live.todayOverflowMinutes > 10 && !todayEntry?.isRestDay
+                    ? dark
+                      ? 'border-amber-400/50 bg-amber-500/15'
+                      : 'border-amber-400 bg-amber-50'
+                    : dark
+                    ? 'border-white/10 bg-slate-950/50'
+                    : 'border-slate-200/80 bg-white/85'
+                }`}
+              >
+                <p className={`text-[9px] font-bold uppercase tracking-wide ${mutedText}`}>
+                  Sisa Hari Ini
+                </p>
+                <p className="mt-0.5 font-mono text-[11px] font-black tabular-nums leading-tight">
+                  {todayEntry?.isRestDay
+                    ? live.todayIsShiftedToTomorrow
+                      ? 'Digeser'
+                      : 'Istirahat'
+                    : live.todayRemainingTotalMinutes === 0
+                    ? 'Tuntas ✓'
+                    : formatCompactDurationId(live.todayRemainingTotalMinutes)}
+                </p>
+                <p className={`font-mono text-[9px] tabular-nums ${mutedText}`}>
+                  {todayEntry?.isRestDay
+                    ? live.todayIsShiftedToTomorrow
+                      ? 'ke besok'
+                      : 'Recovery'
+                    : live.todayRemainingTotalMinutes === 0
+                    ? '100% tuntas'
+                    : `→ ${live.estimatedFinishClock}${live.finishesPastMidnight ? ' +1h' : ''}`}
+                </p>
+              </div>
+
+              <div
+                className={`min-w-0 rounded-xl border px-2 py-1.5 ${
+                  dark ? 'border-white/10 bg-slate-950/50' : 'border-slate-200/80 bg-white/85'
+                }`}
+              >
+                <p className={`text-[9px] font-bold uppercase tracking-wide ${mutedText}`}>
+                  Sisa Video
+                </p>
+                <p className="mt-0.5 font-mono text-[11px] font-black tabular-nums leading-tight">
+                  {plan.remainingVideoEffectiveMinutes > 0
+                    ? formatCompactDurationId(plan.remainingVideoEffectiveMinutes)
+                    : 'Tuntas ✓'}
+                </p>
+                <p className={`font-mono text-[9px] tabular-nums ${mutedText}`}>
+                  {plan.remainingVideoCount > 0
+                    ? `${plan.remainingVideoCount}v • ${formatCompactDurationId(
+                        live.projectedDailyStudyMinutes
+                      )}/h`
+                    : `${plan.drillDaysCount}h drill`}
+                </p>
+              </div>
+            </div>
+
+            {/* Real-Time Late-Night / Cutoff Overflow Advisory */}
+            {!todayEntry?.isRestDay && live.todayOverflowMinutes > 10 && (
+              <div
+                className={`rounded-xl border p-2.5 space-y-2 ${
+                  dark
+                    ? 'border-amber-400/40 bg-amber-950/50 text-amber-100'
+                    : 'border-amber-300 bg-white text-amber-950'
+                }`}
+              >
+                <p className="text-[11px] leading-snug font-medium">
+                  <strong>Sisa waktu hari ini tinggal {formatDurationId(live.remainingMinutesUntilCutoffToday)}</strong>{' '}
+                  (s.d. {live.dailyCutoffTime}), lebih sempit {formatDurationId(live.todayOverflowMinutes)} dari sisa target hari ini. Jika sisa digeser ke besok → beban besok s.d. H-1 menjadi{' '}
+                  <strong>{formatDurationId(live.projectedDailyStudyMinutesIfSpilled)}/hari</strong>.
+                </p>
+                {onToggleShiftToday && live.futureStudyDaysCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onToggleShiftToday(true);
+                      setSaveToast(
+                        'Sisa target hari ini otomatis digeser & direkalkulasi ke besok s.d. H-1!'
+                      );
+                      window.setTimeout(() => setSaveToast(''), 4000);
+                    }}
+                    className="rounded-lg bg-amber-500 px-2.5 py-1 text-[10px] font-extrabold text-slate-950"
+                  >
+                    Istirahat &amp; Geser Sisa ke Besok
+                  </button>
+                )}
+              </div>
+            )}
+
+            {live.todayIsShiftedToTomorrow && onToggleShiftToday && (
+              <div
+                className={`flex items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-[11px] ${
+                  dark
+                    ? 'border-teal-500/40 bg-teal-950/50 text-teal-100'
+                    : 'border-teal-300 bg-white text-teal-950'
+                }`}
+              >
+                <span className="font-semibold">
+                  Sisa hari ini sedang digeser ke besok s.d. H-1.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onToggleShiftToday(false);
+                    setSaveToast('Geser hari ini dibatalkan — target hari ini dikembalikan.');
+                    window.setTimeout(() => setSaveToast(''), 3500);
+                  }}
+                  className={`shrink-0 rounded-lg border px-2 py-1 text-[10px] font-extrabold ${
+                    dark
+                      ? 'border-teal-400/50 bg-teal-500/20 text-teal-100'
+                      : 'border-teal-400 bg-teal-50 text-teal-900'
+                  }`}
+                >
+                  Batalkan
+                </button>
+              </div>
+            )}
+
+            <p className="text-[11px] leading-relaxed">{plan.adaptiveMessage}</p>
+
+            {/* Footer: Live Cadence Selector + Last Sync Clock + Manual Rebalance */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="font-mono text-[10px] tabular-nums opacity-85 truncate">
+                  {realtimeEnabled
+                    ? `Update ${formatClockWithSeconds(nowMs)}`
+                    : `Manual • ${formatClockWithSeconds(nowMs)}`}
+                </span>
+                {realtimeEnabled && (
+                  <div className="inline-flex items-center gap-0.5" role="group" aria-label="Frekuensi update real-time">
+                    {REALTIME_CADENCE_OPTIONS.map((opt) => {
+                      const active = realtimeIntervalSec === opt.sec;
+                      return (
+                        <button
+                          key={opt.sec}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => onUpdatePlan({ ...cfg, realtimeIntervalSec: opt.sec })}
+                          title={opt.label}
+                          className={`rounded-md px-1.5 py-0.5 font-mono text-[9px] font-extrabold transition-colors ${
+                            active
+                              ? 'bg-emerald-600 text-white'
+                              : dark
+                              ? 'bg-white/10 text-slate-200 hover:bg-white/20'
+                              : 'bg-white/80 text-slate-700 border border-slate-300'
+                          }`}
+                        >
+                          {opt.short}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
               <button
                 type="button"
                 onClick={() => {
+                  setNowMs(Date.now());
                   onRebalance();
                   setSaveToast(
                     'Jadwal direkalkulasi ulang dari sisa materi & video yang belum selesai!'
                   );
                   window.setTimeout(() => setSaveToast(''), 4000);
                 }}
-                className={`shrink-0 rounded-lg border px-2 py-1 text-[10px] font-extrabold ${
+                className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-extrabold ${
                   dark
                     ? 'border-white/20 bg-white/10 text-white hover:bg-white/20'
                     : 'border-slate-300 bg-white text-slate-900 hover:bg-slate-100'
                 }`}
               >
-                Rekalkulasi Sekarang
+                <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                Rekalkulasi
               </button>
             </div>
-            <p className="text-[11px] leading-relaxed">{plan.adaptiveMessage}</p>
           </section>
 
           {/* 2-Phase Master Progress Bar (Materi 18 Stase -> Latihan Tanpa Batas) */}
@@ -707,35 +1001,76 @@ export function PlannerPage({
               }`}
             >
               <div className="flex items-start justify-between gap-2">
-                <div>
-                  <span
-                    className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-extrabold uppercase ${
-                      todayEntry.isRestDay
-                        ? dark
-                          ? 'bg-teal-500/20 text-teal-300'
-                          : 'bg-teal-100 text-teal-800'
-                        : dark
-                        ? 'bg-emerald-500/20 text-emerald-300'
-                        : 'bg-emerald-600 text-white'
-                    }`}
-                  >
-                    {todayEntry.date === today ? 'Fokus Hari Ini' : formatDateId(todayEntry.date)} •{' '}
-                    {todayEntry.isRestDay
-                      ? 'Auto Istirahat'
-                      : todayEntry.plannerPhase === 'drill'
-                      ? 'Fase Drill'
-                      : todayEntry.plannerPhase === 'intensif'
-                      ? 'Fase Intensif'
-                      : 'Fase Materi'}
-                  </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-extrabold uppercase ${
+                        todayEntry.isRestDay
+                          ? dark
+                            ? 'bg-teal-500/20 text-teal-300'
+                            : 'bg-teal-100 text-teal-800'
+                          : dark
+                          ? 'bg-emerald-500/20 text-emerald-300'
+                          : 'bg-emerald-600 text-white'
+                      }`}
+                    >
+                      {todayEntry.date === today ? 'Fokus Hari Ini' : formatDateId(todayEntry.date)} •{' '}
+                      {todayEntry.isRestDay
+                        ? live.todayIsShiftedToTomorrow
+                          ? 'Digeser ke Besok'
+                          : 'Auto Istirahat'
+                        : todayEntry.plannerPhase === 'drill'
+                        ? 'Fase Drill'
+                        : todayEntry.plannerPhase === 'intensif'
+                        ? 'Fase Intensif'
+                        : 'Fase Materi'}
+                    </span>
+                    {!todayEntry.isRestDay && (
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold tabular-nums ${
+                          live.todayCompletionPct >= 100
+                            ? dark
+                              ? 'bg-emerald-500/25 text-emerald-300'
+                              : 'bg-emerald-100 text-emerald-800'
+                            : dark
+                            ? 'bg-slate-800 text-slate-300'
+                            : 'bg-white text-slate-700 border border-slate-200'
+                        }`}
+                      >
+                        {live.todayCompletionPct}% tuntas
+                      </span>
+                    )}
+                  </div>
                   <h3 className="mt-1.5 text-sm font-black">{todayEntry.focusLabel}</h3>
                   {!todayEntry.isRestDay && (
-                    <p className={`mt-0.5 text-[11px] ${mutedText}`}>
-                      Video {formatDurationId(todayEntry.videoMinutes)} • Latihan{' '}
-                      {todayEntry.targetQuestions} soal ({formatDurationId(todayEntry.quizMinutes)})
-                      {todayEntry.breakMinutes > 0
-                        ? ` • Auto Istirahat ${formatDurationId(todayEntry.breakMinutes)}`
-                        : ''}
+                    <p className={`mt-0.5 text-[11px] leading-snug ${mutedText}`}>
+                      {live.todayRemainingActiveMinutes === 0 ? (
+                        <strong className={dark ? 'text-emerald-300' : 'text-emerald-700'}>
+                          Semua target hari ini tuntas! ({live.todayQuestionsDone} soal +{' '}
+                          {live.todayVideoSegmentsTotal} segmen video selesai)
+                        </strong>
+                      ) : realtimeEnabled ? (
+                        <>
+                          Sisa hari ini:{' '}
+                          {live.todayRemainingVideoMinutes > 0
+                            ? `Video ${formatDurationId(live.todayRemainingVideoMinutes)} • `
+                            : ''}
+                          {live.todayQuestionsRemaining}/{live.todayQuestionsTarget} soal (
+                          {formatDurationId(live.todayRemainingQuizMinutes)})
+                          {live.todayRemainingBreakMinutes > 0
+                            ? ` • Rehat ${formatDurationId(live.todayRemainingBreakMinutes)}`
+                            : ''}{' '}
+                          • <strong className="tabular-nums">Selesai ±{live.estimatedFinishClock}</strong>
+                        </>
+                      ) : (
+                        <>
+                          Video {formatDurationId(todayEntry.videoMinutes)} • Latihan{' '}
+                          {todayEntry.targetQuestions} soal ({formatDurationId(todayEntry.quizMinutes)})
+                          {todayEntry.breakMinutes > 0
+                            ? ` • Auto Istirahat ${formatDurationId(todayEntry.breakMinutes)}`
+                            : ''}
+                        </>
+                      )}
                     </p>
                   )}
                 </div>
@@ -744,9 +1079,18 @@ export function PlannerPage({
               {todayEntry.isRestDay ? (
                 <div className="space-y-2.5">
                   <p className={`text-xs leading-relaxed ${mutedText}`}>
-                    Hari ini adalah <strong>Hari Istirahat Otomatis</strong> agar memori jangka panjang
-                    mengkonsolidasi materi yang sudah dipelajari. Kalau tetap ingin ringan-ringan,
-                    kamu bisa kerjakan 10 soal santai atau intip sesi berikutnya.
+                    {live.todayIsShiftedToTomorrow ? (
+                      <>
+                        Sisa target hari ini sudah <strong>digeser otomatis ke besok s.d. H-1</strong>{' '}
+                        dan beban harian besok sudah direkalkulasi agar 18/18 stase tetap tuntas.
+                      </>
+                    ) : (
+                      <>
+                        Hari ini adalah <strong>Hari Istirahat Otomatis</strong> agar memori jangka panjang
+                        mengkonsolidasi materi yang sudah dipelajari. Kalau tetap ingin ringan-ringan,
+                        kamu bisa kerjakan 10 soal santai atau intip sesi berikutnya.
+                      </>
+                    )}
                   </p>
                   <div className="flex flex-wrap gap-2">
                     <button
@@ -769,6 +1113,19 @@ export function PlannerPage({
                     >
                       Review Ringan 10 Soal
                     </button>
+                    {live.todayIsShiftedToTomorrow && onToggleShiftToday && (
+                      <button
+                        type="button"
+                        onClick={() => onToggleShiftToday(false)}
+                        className={`rounded-xl border px-3 py-2 text-xs font-bold ${
+                          dark
+                            ? 'border-slate-700 bg-slate-800 text-slate-200'
+                            : 'border-slate-300 bg-white text-slate-800'
+                        }`}
+                      >
+                        Batalkan Geser Hari Ini
+                      </button>
+                    )}
                   </div>
                 </div>
               ) : (
@@ -777,7 +1134,9 @@ export function PlannerPage({
                   {todayEntry.videoSegments.length > 0 && (
                     <div className="space-y-2">
                       <p className={`text-[11px] font-extrabold uppercase tracking-wide flex items-center gap-1.5 ${mutedText}`}>
-                        <Video className="h-3.5 w-3.5" aria-hidden="true" /> Video Materi Hari Ini
+                        <Video className="h-3.5 w-3.5" aria-hidden="true" /> Video Materi Hari Ini (
+                        {todayEntry.videoSegments.length - live.todayVideoSegmentsRemaining}/
+                        {todayEntry.videoSegments.length} selesai)
                       </p>
                       {todayEntry.videoSegments.map((seg) => {
                         const checked = isSegmentWatched(seg, progress);
@@ -880,78 +1239,113 @@ export function PlannerPage({
                     </div>
                   )}
 
-                  {/* Daily Auto-Break Timeline */}
-                  <details className={`rounded-xl border p-3 ${subtleBoxCls}`} open>
-                    <summary className="cursor-pointer list-none flex items-center justify-between text-xs font-extrabold">
-                      <span className="flex items-center gap-1.5">
-                        <Clock className="h-3.5 w-3.5 text-emerald-500" aria-hidden="true" />
-                        Timeline Sesi &amp; Auto Istirahat ({formatDurationId(todayEntry.totalWithBreakMinutes)})
-                      </span>
-                      <span className={`text-[10px] font-semibold ${mutedText}`}>
-                        {todayEntry.timeline.length} blok
-                      </span>
-                    </summary>
-                    <ol className="mt-2.5 space-y-1.5">
-                      {todayEntry.timeline.map((blk) => (
-                        <li
-                          key={blk.id}
-                          className={`flex items-start gap-2 rounded-lg px-2.5 py-1.5 text-[11px] ${
-                            blk.kind === 'break'
-                              ? dark
-                                ? 'bg-amber-500/10 text-amber-200 border border-amber-500/25'
-                                : 'bg-amber-50 text-amber-900 border border-amber-200'
-                              : blk.kind === 'video'
-                              ? dark
-                                ? 'bg-slate-900 border border-slate-800'
-                                : 'bg-white border border-slate-200'
-                              : dark
-                              ? 'bg-emerald-500/10 border border-emerald-500/25'
-                              : 'bg-emerald-50 border border-emerald-200'
-                          }`}
-                        >
-                          <span className={`shrink-0 font-mono text-[10px] font-bold mt-0.5 ${mutedText}`}>
-                            {blk.startClock}–{blk.endClock}
+                  {/* Daily Auto-Break Timeline (Live from NOW in Real-Time Mode) */}
+                  {(() => {
+                    const activeTimeline = realtimeEnabled ? live.todayLiveTimeline : todayEntry.timeline;
+                    const timelineDur = realtimeEnabled
+                      ? live.todayRemainingTotalMinutes
+                      : todayEntry.totalWithBreakMinutes;
+                    return (
+                      <details className={`rounded-xl border p-3 ${subtleBoxCls}`} open>
+                        <summary className="cursor-pointer list-none flex items-center justify-between gap-2 text-xs font-extrabold">
+                          <span className="flex items-center gap-1.5 min-w-0">
+                            <Clock className="h-3.5 w-3.5 shrink-0 text-emerald-500" aria-hidden="true" />
+                            <span className="truncate">
+                              {realtimeEnabled ? 'Sisa Sesi' : 'Timeline Sesi'} (
+                              {formatCompactDurationId(timelineDur)})
+                            </span>
                           </span>
-                          <div className="min-w-0 flex-1">
-                            <p className="font-bold leading-snug flex items-start gap-1">
-                              {blk.kind === 'break' && (
-                                <Coffee className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
-                              )}
-                              <span>{blk.title}</span>
-                            </p>
-                            {blk.subtitle && (
-                              <p className={`text-[10px] ${mutedText}`}>{blk.subtitle}</p>
-                            )}
-                          </div>
-                          <span className="shrink-0 text-[10px] font-extrabold">
-                            {blk.durationMinutes}m
+                          <span className={`shrink-0 text-[10px] font-semibold tabular-nums ${mutedText}`}>
+                            {realtimeEnabled && activeTimeline.length > 0
+                              ? `${live.nowClock} • ${activeTimeline.length} blok`
+                              : `${activeTimeline.length} blok`}
                           </span>
-                        </li>
-                      ))}
-                    </ol>
-                  </details>
+                        </summary>
+                        {activeTimeline.length === 0 ? (
+                          <p className={`mt-2 text-[11px] font-semibold ${dark ? 'text-emerald-300' : 'text-emerald-700'}`}>
+                            ✓ Seluruh blok video dan soal hari ini sudah tuntas! Kamu bisa istirahat atau lanjut soal bonus di bawah.
+                          </p>
+                        ) : (
+                          <ol className="mt-2.5 space-y-1.5">
+                            {activeTimeline.map((blk) => (
+                              <li
+                                key={blk.id}
+                                className={`flex items-start gap-2 rounded-lg px-2.5 py-1.5 text-[11px] ${
+                                  blk.kind === 'break'
+                                    ? dark
+                                      ? 'bg-amber-500/10 text-amber-200 border border-amber-500/25'
+                                      : 'bg-amber-50 text-amber-900 border border-amber-200'
+                                    : blk.kind === 'video'
+                                    ? dark
+                                      ? 'bg-slate-900 border border-slate-800'
+                                      : 'bg-white border border-slate-200'
+                                    : dark
+                                    ? 'bg-emerald-500/10 border border-emerald-500/25'
+                                    : 'bg-emerald-50 border border-emerald-200'
+                                }`}
+                              >
+                                <span className={`shrink-0 font-mono text-[10px] font-bold tabular-nums mt-0.5 ${mutedText}`}>
+                                  {blk.startClock}–{blk.endClock}
+                                </span>
+                                <div className="min-w-0 flex-1">
+                                  <p className="font-bold leading-snug flex items-start gap-1">
+                                    {blk.kind === 'break' && (
+                                      <Coffee className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
+                                    )}
+                                    <span>{blk.title}</span>
+                                  </p>
+                                  {blk.subtitle && (
+                                    <p className={`text-[10px] ${mutedText}`}>{blk.subtitle}</p>
+                                  )}
+                                </div>
+                                <span className="shrink-0 text-[10px] font-extrabold tabular-nums">
+                                  {blk.durationMinutes}m
+                                </span>
+                              </li>
+                            ))}
+                          </ol>
+                        )}
+                      </details>
+                    );
+                  })()}
 
-                  {/* Primary Quiz Launch CTA for Today */}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onStartPlannerQuiz({
-                        specialties: todayEntry.specialties,
-                        count: todayEntry.targetQuestions,
-                        quizStyle: plan.quizStyle,
-                        title: `Study Planner: ${todayEntry.focusLabel}`,
-                        subtitle: `${todayEntry.targetQuestions} Soal (${plan.minutesPerQuestion} mnt/soal • ${QUIZ_STYLE_META[plan.quizStyle].short})`,
-                        minutesPerQuestion: plan.minutesPerQuestion,
-                        autoBreakEveryQuestions: autoBreakEveryQ,
-                      })
-                    }
-                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 py-3 px-4 text-xs font-extrabold text-white shadow-md shadow-emerald-600/20 active:scale-[0.99]"
-                  >
-                    <Play className="h-4 w-4" fill="currentColor" aria-hidden="true" />
-                    Mulai Latihan {todayEntry.targetQuestions} Soal (
-                    {formatDurationId(todayEntry.quizMinutes)} •{' '}
-                    {QUIZ_STYLE_META[plan.quizStyle].short})
-                  </button>
+                  {/* Primary Quiz Launch CTA for Today (Live Remaining Count) */}
+                  {(() => {
+                    const launchCount =
+                      live.todayQuestionsRemaining > 0 ? live.todayQuestionsRemaining : 10;
+                    const launchMins =
+                      live.todayQuestionsRemaining > 0
+                        ? live.todayRemainingQuizMinutes
+                        : Math.round(10 * plan.minutesPerQuestion);
+                    return (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onStartPlannerQuiz({
+                            specialties: todayEntry.specialties,
+                            count: launchCount,
+                            quizStyle: plan.quizStyle,
+                            title: `Study Planner: ${todayEntry.focusLabel}`,
+                            subtitle: `${launchCount} Soal (${plan.minutesPerQuestion} mnt/soal • ${QUIZ_STYLE_META[plan.quizStyle].short})`,
+                            minutesPerQuestion: plan.minutesPerQuestion,
+                            autoBreakEveryQuestions: autoBreakEveryQ,
+                          })
+                        }
+                        className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 py-3 px-4 text-xs font-extrabold text-white shadow-md shadow-emerald-600/20 active:scale-[0.99]"
+                      >
+                        <Play className="h-4 w-4" fill="currentColor" aria-hidden="true" />
+                        {live.todayQuestionsRemaining === 0
+                          ? `Target ${todayEntry.targetQuestions} Soal Tuntas ✓ — Bonus +10 Soal`
+                          : live.todayQuestionsDone > 0
+                          ? `Lanjut Sisa ${live.todayQuestionsRemaining} Soal (${formatDurationId(
+                              launchMins
+                            )} • ${QUIZ_STYLE_META[plan.quizStyle].short})`
+                          : `Mulai Latihan ${todayEntry.targetQuestions} Soal (${formatDurationId(
+                              todayEntry.quizMinutes
+                            )} • ${QUIZ_STYLE_META[plan.quizStyle].short})`}
+                      </button>
+                    );
+                  })()}
                 </>
               )}
             </section>
@@ -2279,6 +2673,101 @@ export function PlannerPage({
                   })}
                 </div>
               </div>
+            </fieldset>
+
+            {/* Section 6: Real-Time Remaining Time Options */}
+            <fieldset className={`rounded-2xl border p-4 space-y-3 ${cardCls}`}>
+              <legend className="px-1 text-sm font-black">
+                6. Opsi Update Real-Time &amp; Batas Jam Malam
+              </legend>
+
+              <label
+                htmlFor="sp-realtime-auto"
+                className={`flex items-start gap-2.5 rounded-xl border p-2.5 cursor-pointer ${subtleBoxCls}`}
+              >
+                <input
+                  id="sp-realtime-auto"
+                  name="realtimeAutoUpdate"
+                  type="checkbox"
+                  role="switch"
+                  {...({ switch: '' } as Record<string, string>)}
+                  checked={draft.realtimeAutoUpdate !== false}
+                  onChange={(e) =>
+                    setDraft((prev) => ({ ...prev, realtimeAutoUpdate: e.target.checked }))
+                  }
+                  className="mt-0.5 h-4 w-4 accent-emerald-500 cursor-pointer"
+                />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-xs font-extrabold">
+                    Aktifkan Kalkulasi Sisa Waktu Real-Time (Otomatis)
+                  </span>
+                  <span className={`block text-[10px] ${mutedText}`}>
+                    Countdown ujian, sisa waktu hari ini, estimasi jam selesai (mulai dari jam
+                    sekarang), &amp; sisa jadwal besok s.d. H-1 diperbarui otomatis setiap saat.
+                  </span>
+                </span>
+              </label>
+
+              {draft.realtimeAutoUpdate !== false && (
+                <div className="space-y-3">
+                  <div className="space-y-1.5">
+                    <p className={`text-[11px] font-bold ${mutedText}`}>
+                      Frekuensi Refresh Otomatis:
+                    </p>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {REALTIME_CADENCE_OPTIONS.map((opt) => {
+                        const active = (draft.realtimeIntervalSec ?? 1) === opt.sec;
+                        return (
+                          <button
+                            key={opt.sec}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() =>
+                              setDraft((prev) => ({ ...prev, realtimeIntervalSec: opt.sec }))
+                            }
+                            className={`rounded-xl border px-2 py-2 text-[11px] font-extrabold transition-colors ${
+                              active
+                                ? 'border-emerald-500 bg-emerald-600 text-white'
+                                : dark
+                                ? 'border-slate-700 bg-slate-800 text-slate-300'
+                                : 'border-slate-300 bg-slate-50 text-slate-800'
+                            }`}
+                          >
+                            {opt.sec === 1
+                              ? '1 dtk (Live)'
+                              : opt.sec === 15
+                              ? '15 dtk'
+                              : '1 mnt (Hemat)'}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="sp-cutoff-time"
+                      className={`block text-[11px] font-bold ${mutedText}`}
+                    >
+                      Batas Jam Belajar Malam (Cutoff Hari Ini)
+                    </label>
+                    <input
+                      id="sp-cutoff-time"
+                      name="dailyCutoffTime"
+                      type="time"
+                      value={draft.dailyCutoffTime || '23:30'}
+                      onChange={(e) =>
+                        setDraft((prev) => ({ ...prev, dailyCutoffTime: e.target.value }))
+                      }
+                      className={`mt-1 w-full rounded-xl border px-3 py-2 text-xs font-bold ${inputCls}`}
+                    />
+                    <p className={`mt-1 text-[10px] ${mutedText}`}>
+                      Jika sisa target hari ini melebihi waktu tersisa sebelum jam ini, planner
+                      otomatis memberi peringatan &amp; menghitung ulang beban besok s.d. H-1.
+                    </p>
+                  </div>
+                </div>
+              )}
             </fieldset>
 
             {/* Live Algorithm Preview Box before Saving */}

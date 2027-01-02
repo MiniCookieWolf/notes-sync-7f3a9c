@@ -895,6 +895,138 @@ test('v2.6.2: checkRemotePwaVersion & checkAndApplyPwaUpdate detect newer server
   }
 });
 
+const { computeExamCountdown } = await import('../src/lib/studyPlanner.ts');
+
+test('v2.6.3: computeExamCountdown balances days/hours/minutes/seconds and handles exam reached', () => {
+  const nowMorning = new Date(2027, 0, 2, 9, 30, 15).getTime(); // 2027-01-02 09:30:15 local
+  const cd = computeExamCountdown('2027-01-04', nowMorning, true); // exam 2027-01-04 08:00:00 -> 1d 22h 29m 45s
+  assert.equal(cd.isExamReached, false);
+  assert.equal(cd.days, 1);
+  assert.equal(cd.hours, 22);
+  assert.equal(cd.minutes, 29);
+  assert.equal(cd.seconds, 45);
+  assert.equal(cd.isoDuration, 'P1DT22H29M45S');
+  assert.ok(cd.formattedShort.includes('1 hr 22j 29m 45d'));
+
+  const pastExam = new Date(2027, 0, 4, 8, 5, 0).getTime();
+  const doneCd = computeExamCountdown('2027-01-04', pastExam, true);
+  assert.equal(doneCd.isExamReached, true);
+  assert.equal(doneCd.totalRemainingSec, 0);
+  assert.equal(doneCd.formattedShort, 'Hari Ujian!');
+});
+
+test('v2.6.3: Real-time liveMetrics immediately subtracts watched segments/questions and shifts timeline & cutoff overflow as clock advances', () => {
+  let prog = defaultProgress();
+  prog.planConfig = {
+    ...prog.planConfig,
+    examDate: '2027-03-02',
+    planAnchorDate: '2027-01-02',
+    studyHoursMode: 'auto',
+    minutesPerQuestion: 2,
+    videoSpeed: 1,
+    realtimeAutoUpdate: true,
+    dailyCutoffTime: '23:30',
+  };
+
+  const t0900 = new Date(2027, 0, 2, 9, 0, 0).getTime();
+  const plan0900 = buildStudyPlan(realManifest.specialties, prog, realVideosIndex.videos, '2027-01-02', t0900);
+  assert.equal(plan0900.liveMetrics.nowClock, '09:00');
+  assert.equal(plan0900.liveMetrics.remainingMinutesUntilCutoffToday, 14 * 60 + 30);
+  assert.equal(plan0900.liveMetrics.todayOverflowMinutes, 0);
+  assert.equal(plan0900.liveMetrics.todayLiveTimeline[0].startClock, '09:00');
+
+  // Complete today's video segment + 10 questions -> remaining minutes & finish clock drop instantly
+  const firstSeg = plan0900.days[0].videoSegments[0];
+  assert.ok(firstSeg);
+  prog = toggleVideoSegmentInProgress(prog, firstSeg, '2027-01-02');
+  prog = {
+    ...prog,
+    dailyLogs: {
+      '2027-01-02': { date: '2027-01-02', answered: 10, correct: 8, flashcards: 0, minutes: 20, xp: 100 },
+    },
+  };
+  const planAfterWork = buildStudyPlan(realManifest.specialties, prog, realVideosIndex.videos, '2027-01-02', t0900);
+  assert.ok(
+    planAfterWork.liveMetrics.todayRemainingVideoMinutes < plan0900.liveMetrics.todayRemainingVideoMinutes,
+    'Remaining video minutes today should drop immediately'
+  );
+  assert.equal(
+    planAfterWork.liveMetrics.todayQuestionsRemaining,
+    Math.max(0, plan0900.days[0].targetQuestions - 10)
+  );
+  assert.ok(
+    planAfterWork.liveMetrics.todayRemainingTotalMinutes < plan0900.liveMetrics.todayRemainingTotalMinutes,
+    'Total remaining time today should drop immediately'
+  );
+  assert.ok(planAfterWork.liveMetrics.todayCompletionPct > 0);
+
+  // Advance clock to 23:00 on fresh uncompleted progress -> cutoff overflow detected & live timeline starts at 23:00
+  const freshProg = defaultProgress();
+  freshProg.planConfig = { ...prog.planConfig };
+  const t2300 = new Date(2027, 0, 2, 23, 0, 0).getTime();
+  const planLate = buildStudyPlan(realManifest.specialties, freshProg, realVideosIndex.videos, '2027-01-02', t2300);
+  assert.equal(planLate.liveMetrics.nowClock, '23:00');
+  assert.equal(planLate.liveMetrics.remainingMinutesUntilCutoffToday, 30);
+  assert.ok(planLate.liveMetrics.todayOverflowMinutes > 30, 'Late-night remaining target should trigger overflow');
+  assert.equal(planLate.liveMetrics.todayLiveTimeline[0].startClock, '23:00');
+  assert.equal(planLate.liveMetrics.finishesPastMidnight, true);
+  assert.ok(planLate.liveMetrics.projectedDailyStudyMinutesIfSpilled >= 90);
+});
+
+test('v2.6.3: Real-time mode prunes full-video completions instantly and supports shifting rest of today to tomorrow', () => {
+  let prog = defaultProgress();
+  prog.planConfig = {
+    ...prog.planConfig,
+    examDate: '2027-03-02',
+    planAnchorDate: '2027-01-02',
+    studyHoursMode: 'auto',
+    realtimeAutoUpdate: true,
+  };
+  const t1000 = new Date(2027, 0, 2, 10, 0, 0).getTime();
+  const baseline = buildStudyPlan(realManifest.specialties, prog, realVideosIndex.videos, '2027-01-02', t1000);
+
+  // Mark 5 future videos complete in 18 Stase tab on the SAME day -> remaining count & hours drop instantly!
+  const curriculum = buildPrioritizedVideoCurriculum(realManifest.specialties, realVideosIndex.videos);
+  const prunedIds = new Set(curriculum.slice(5, 10).map((c) => c.video.videoId));
+  for (const c of curriculum.slice(5, 10)) {
+    prog = toggleFullVideoInProgress(prog, c.video.videoId, c.video.durationSec, '2027-01-02');
+  }
+  const afterPrune = buildStudyPlan(realManifest.specialties, prog, realVideosIndex.videos, '2027-01-02', t1000);
+  assert.equal(afterPrune.remainingVideoCount, baseline.remainingVideoCount - 5);
+  assert.ok(
+    afterPrune.remainingVideoEffectiveMinutes < baseline.remainingVideoEffectiveMinutes,
+    'Remaining video minutes should shrink immediately on same-day 18 Stase completion'
+  );
+  const scheduledAfterIds = new Set(
+    afterPrune.days.flatMap((d) => d.videoSegments.map((s) => s.videoId))
+  );
+  for (const pid of prunedIds) {
+    assert.equal(scheduledAfterIds.has(pid), false, `Pruned video ${pid} must disappear from packed schedule immediately`);
+  }
+  assert.ok(
+    afterPrune.effectiveDailyStudyMinutes < baseline.effectiveDailyStudyMinutes,
+    'Auto daily study minutes should drop immediately after marking 5 videos complete'
+  );
+
+  // Shift rest of today to tomorrow -> today marked shifted and 18/18 specialties remain 100% scheduled
+  const shiftedProg = {
+    ...prog,
+    planConfig: { ...prog.planConfig, skipRestOfTodayDate: '2027-01-02' },
+  };
+  const shiftedPlan = buildStudyPlan(
+    realManifest.specialties,
+    shiftedProg,
+    realVideosIndex.videos,
+    '2027-01-02',
+    t1000
+  );
+  assert.equal(shiftedPlan.liveMetrics.todayIsShiftedToTomorrow, true);
+  assert.equal(shiftedPlan.days[0].isRestDay, true);
+  assert.equal(shiftedPlan.liveMetrics.todayRemainingTotalMinutes, 0);
+  assert.equal(shiftedPlan.allSpecialtiesScheduled, true);
+  assert.equal(shiftedPlan.scheduledSpecialtiesCount, 18);
+});
+
 
 
 

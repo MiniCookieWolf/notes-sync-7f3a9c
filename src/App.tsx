@@ -1795,6 +1795,15 @@ export default function App() {
                     },
                   }))
                 }
+                onToggleShiftToday={(shift: boolean) =>
+                  setProgress((p) => ({
+                    ...p,
+                    planConfig: {
+                      ...p.planConfig,
+                      skipRestOfTodayDate: shift ? todayISO() : undefined,
+                    },
+                  }))
+                }
                 onToggleVideoSegment={toggleVideoSegment}
                 onToggleFullVideo={toggleFullVideo}
                 onStartPlannerQuiz={launchPlannerQuiz}

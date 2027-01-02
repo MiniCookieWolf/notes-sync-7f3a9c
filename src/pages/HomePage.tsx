@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   Brain,
@@ -12,8 +12,13 @@ import {
 } from 'lucide-react';
 import { computeOverallReadiness, ENTRANCE_QUESTIONS_PER_SPECIALTY, getMotivationalPush, getRankInfo } from '../lib/motivation';
 import { computeSpecialtyStats, getDueIds } from '../lib/srs';
-import { daysBetweenISO, todayISO } from '../lib/storage';
-import { buildStudyPlan, formatDurationId } from '../lib/studyPlanner';
+import { daysBetweenISO } from '../lib/storage';
+import {
+  buildStudyPlan,
+  computeExamCountdown,
+  formatDurationId,
+  localDateISOFromMs,
+} from '../lib/studyPlanner';
 import type { ManifestData, UserProgress, VideoItem } from '../lib/types';
 
 interface HomePageProps {
@@ -42,6 +47,37 @@ export function HomePage({
   onOpenTab,
 }: HomePageProps) {
   const dark = progress.settings.darkMode;
+  const realtimeEnabled = progress.planConfig.realtimeAutoUpdate !== false;
+  const realtimeIntervalSec = progress.planConfig.realtimeIntervalSec ?? 1;
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    const sync = () => setNowMs(Date.now());
+    sync();
+    const onVis = () => {
+      if (document.visibilityState === 'visible') sync();
+    };
+    window.addEventListener('focus', sync);
+    document.addEventListener('visibilitychange', onVis);
+    if (!realtimeEnabled) {
+      return () => {
+        window.removeEventListener('focus', sync);
+        document.removeEventListener('visibilitychange', onVis);
+      };
+    }
+    // Keep Home lightweight: update every 15s (or 60s in battery saver) + immediately on focus/visibility
+    const cadenceMs = realtimeIntervalSec === 60 ? 60000 : 15000;
+    const id = window.setInterval(() => {
+      if (document.visibilityState === 'visible') setNowMs(Date.now());
+    }, cadenceMs);
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener('focus', sync);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [realtimeEnabled, realtimeIntervalSec]);
+
+  const planNowMs = Math.floor(nowMs / 60000) * 60000;
   const includeExtra2025 = Boolean(progress.settings.includeExtra2025);
   const effectiveSpecialties = useMemo(
     () =>
@@ -57,8 +93,12 @@ export function HomePage({
     manifest.verifiedQuestions +
     (includeExtra2025 ? manifest.extra2025VerifiedQuestions ?? manifest.extra2025TotalQuestions ?? 0 : 0);
 
-  const today = todayISO();
+  const today = localDateISOFromMs(planNowMs);
   const daysLeft = Math.max(0, daysBetweenISO(today, progress.planConfig.examDate));
+  const countdown = useMemo(
+    () => computeExamCountdown(progress.planConfig.examDate, nowMs, false),
+    [progress.planConfig.examDate, nowMs]
+  );
   const dueIds = getDueIds(progress.srs);
   const specStats = computeSpecialtyStats(effectiveSpecialties, progress);
 
@@ -70,18 +110,14 @@ export function HomePage({
   const rank = getRankInfo(progress.xp);
   const push = getMotivationalPush(progress, weakestSpec?.shortName || 'Bedah', dueIds.length);
   const studyPlan = useMemo(
-    () => buildStudyPlan(effectiveSpecialties, progress, videos),
-    [effectiveSpecialties, progress, videos]
+    () => buildStudyPlan(effectiveSpecialties, progress, videos, undefined, planNowMs),
+    [effectiveSpecialties, progress, videos, planNowMs]
   );
+  const live = studyPlan.liveMetrics;
   const todayMission = studyPlan.days.find((d) => d.date === today) || studyPlan.days[0];
   const todayLog = progress.dailyLogs[today];
   const answeredToday = todayLog?.answered || 0;
-  const missionPct =
-    todayMission && !todayMission.isRestDay
-      ? Math.min(100, Math.round((answeredToday / Math.max(1, todayMission.targetQuestions)) * 100))
-      : todayMission?.isRestDay
-      ? 100
-      : 0;
+  const missionPct = todayMission && !todayMission.isRestDay ? live.todayCompletionPct : 100;
   const mutedText = dark ? 'text-slate-400' : 'text-slate-600';
   const trackBg = dark ? 'bg-slate-800' : 'bg-slate-200';
 
@@ -97,7 +133,14 @@ export function HomePage({
             </span>
             <h2 className="mt-2 text-3xl font-black tracking-tight">H-{daysLeft}</h2>
             <p className="text-xs text-emerald-100/80">
-              Target UKMPPD ({progress.planConfig.examDate}) • {progress.xp} XP
+              {realtimeEnabled && !countdown.isExamReached ? (
+                <time dateTime={countdown.isoDuration} className="tabular-nums">
+                  {countdown.formattedShort}
+                </time>
+              ) : (
+                `Target UKMPPD (${progress.planConfig.examDate})`
+              )}{' '}
+              • {progress.xp} XP
             </p>
           </div>
 
@@ -254,7 +297,23 @@ export function HomePage({
           <h4 className="mt-2 text-base font-bold">{todayMission.focusLabel}</h4>
           <p className={`mt-0.5 text-xs ${mutedText}`}>
             {todayMission.isRestDay
-              ? 'Hari istirahat otomatis untuk konsolidasi memori — tanpa target materi baru.'
+              ? live.todayIsShiftedToTomorrow
+                ? 'Sisa target hari ini sudah digeser otomatis ke besok s.d. H-1.'
+                : 'Hari istirahat otomatis untuk konsolidasi memori — tanpa target materi baru.'
+              : live.todayRemainingActiveMinutes === 0
+              ? `Target hari ini 100% tuntas! (${live.todayQuestionsDone} soal + ${live.todayVideoSegmentsTotal} segmen video selesai)`
+              : realtimeEnabled
+              ? `Sisa hari ini: ${
+                  live.todayRemainingVideoMinutes > 0
+                    ? `Video ${formatDurationId(live.todayRemainingVideoMinutes)} • `
+                    : ''
+                }${live.todayQuestionsRemaining} soal (${formatDurationId(
+                  live.todayRemainingQuizMinutes
+                )})${
+                  live.todayRemainingBreakMinutes > 0
+                    ? ` • +${live.todayRemainingBreakMinutes}m rehat`
+                    : ''
+                } • Selesai ±${live.estimatedFinishClock}`
               : `${
                   todayMission.videoMinutes > 0
                     ? `Video ${formatDurationId(todayMission.videoMinutes)} • `
@@ -276,7 +335,7 @@ export function HomePage({
                   style={{ width: `${missionPct}%` }}
                 />
               </div>
-              <span className={`text-xs font-bold ${dark ? 'text-emerald-400' : 'text-emerald-700'}`}>{missionPct}%</span>
+              <span className={`text-xs font-bold tabular-nums ${dark ? 'text-emerald-400' : 'text-emerald-700'}`}>{missionPct}%</span>
             </div>
           )}
 
@@ -294,11 +353,19 @@ export function HomePage({
                 <button
                   type="button"
                   onClick={() =>
-                    onStartTodayMission(todayMission.specialties, todayMission.targetQuestions)
+                    onStartTodayMission(
+                      todayMission.specialties,
+                      live.todayQuestionsRemaining > 0 ? live.todayQuestionsRemaining : 10
+                    )
                   }
                   className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-600 py-2.5 text-xs font-extrabold text-white shadow-md shadow-emerald-600/20 active:scale-[0.99]"
                 >
-                  Mulai {todayMission.targetQuestions} Soal <ArrowRight className="h-4 w-4" />
+                  {live.todayQuestionsRemaining === 0
+                    ? 'Target Tuntas ✓ (+10 Bonus)'
+                    : live.todayQuestionsDone > 0
+                    ? `Lanjut Sisa ${live.todayQuestionsRemaining} Soal`
+                    : `Mulai ${todayMission.targetQuestions} Soal`}{' '}
+                  <ArrowRight className="h-4 w-4" />
                 </button>
                 {todayMission.videoSegments.length > 0 && (
                   <button
@@ -310,7 +377,7 @@ export function HomePage({
                         : 'border-slate-300 bg-slate-100 text-slate-800'
                     }`}
                   >
-                    Video ({todayMission.videoSegments.length})
+                    Video ({live.todayVideoSegmentsRemaining}/{live.todayVideoSegmentsTotal})
                   </button>
                 )}
               </>
